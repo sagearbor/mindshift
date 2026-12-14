@@ -60,6 +60,9 @@ LLM_PRICES: dict[str, dict[str, float]] = {
     # model id            input   output  cache_read  cache_write
     "claude-haiku-4-5":  {"input": 1.00, "output": 5.00,
                           "cache_read": 0.10, "cache_write": 1.25},
+    # Prompts up to 100K tokens (ours are far below); read 2026-12-14.
+    "claude-haiku-5-5":  {"input": 0.10, "output": 0.50,
+                          "cache_read": 0.01, "cache_write": 0.125},
     "claude-sonnet-5":   {"input": 3.00, "output": 15.00,
                           "cache_read": 0.30, "cache_write": 3.75},
     "claude-sonnet-4-6": {"input": 3.00, "output": 15.00,
