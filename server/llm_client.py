@@ -7,6 +7,7 @@ Handles temperature rules per PRD Section 12.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import queue
 import re
@@ -325,11 +326,22 @@ _USAGE_FIELDS = (
 _usage_lock = threading.Lock()
 
 # Anthropic models that reject `temperature` (400): Fable 5 / Mythos 5 /
-# Opus 5 / Sonnet 5 and Opus 4.7 / 4.8. Haiku 4.5, Sonnet 4.6, Opus 4.6 and
-# older still accept it.
+# Opus 5 / Sonnet 5 / Haiku 5 and Opus 4.7 / 4.8. Haiku 4.5, Sonnet 4.6,
+# Opus 4.6 and older still accept it.
 _ANTHROPIC_NO_SAMPLING_RE = re.compile(
-    r"^claude-(fable-5|mythos-5|opus-5|sonnet-5|opus-4-[78])(-|$)"
+    r"^claude-(fable-5|mythos-5|opus-5|sonnet-5|haiku-5|opus-4-[78])(-|$)"
 )
+
+# Haiku 5.x differs from Haiku 4.5 in two ways that matter to every call here:
+#   * it thinks by default. Thinking counts toward `max_tokens` (our caps are
+#     sized for the answer alone) and delays the first streamed token, which
+#     the hedge deadline is tuned around. We send `thinking: disabled` so the
+#     request behaves like the Haiku 4.5 one it replaces; set
+#     MINDSHIFT_LLM_THINKING=adaptive to let the model decide instead.
+#   * its tokenizer counts roughly 30% more tokens for the same text, so a
+#     `max_tokens` tuned on Haiku 4.5 would cut equivalent output short.
+_ANTHROPIC_HAIKU5_RE = re.compile(r"^claude-haiku-5(-|$)")
+HAIKU5_MAX_TOKENS_SCALE = 1.3
 
 
 # A cache-marked PREFIX (the coach library's full-mode block) is sent as its
@@ -695,12 +707,17 @@ class LLMClient:
         after it, so the cache marker sits exactly at the stable/volatile
         boundary (see :func:`anthropic_system_blocks`).
         """
+        haiku5 = bool(_ANTHROPIC_HAIKU5_RE.match(self.model))
+        if haiku5:
+            max_tokens = math.ceil(max_tokens * HAIKU5_MAX_TOKENS_SCALE)
         kwargs: dict = dict(
             model=self.model,
             max_tokens=max_tokens,
             system=anthropic_system_blocks(system, self.cache_system_prompt),
             messages=[{"role": "user", "content": user}],
         )
+        if haiku5 and (os.getenv("MINDSHIFT_LLM_THINKING") or "disabled").strip().lower() != "adaptive":
+            kwargs["thinking"] = {"type": "disabled"}
         if temp is not None:
             kwargs["temperature"] = temp
         if response_schema is not None:
@@ -744,7 +761,15 @@ class LLMClient:
         kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema)
         message = self._client.messages.create(**kwargs)
         self._record_usage(getattr(message, "usage", None))
-        return message.content[0].text
+        # Read the answer by block type, never by position: a response can
+        # begin with thinking blocks, and a safety refusal carries no text.
+        if getattr(message, "stop_reason", None) == "refusal":
+            raise RuntimeError(f"{self.model} refused the request (stop_reason=refusal)")
+        return "".join(
+            block.text for block in message.content
+            if getattr(block, "type", "text") not in ("thinking", "redacted_thinking")
+            and isinstance(getattr(block, "text", None), str)
+        )
 
     # --- OpenAI Chat Completions ---
 
