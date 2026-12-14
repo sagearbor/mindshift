@@ -1139,7 +1139,7 @@ data_safety:
     - name: "Anthropic (Claude)"
       role: "Generates the coaching suggestions and the tone/analysis output."
       receives: "Conversation transcript text, unredacted, plus the tone numbers the phone measured, the session note, selected library text, and in Room mode the addressed questions."
-      model: "claude-3-haiku-20240307 (default, MINDSHIFT_MODEL)"
+      model: "claude-haiku-4-5-20251001 (production and code default, MINDSHIFT_MODEL)"
       proof: [server/llm_client.py:347,474-479,638-650, server/audio_pipeline.py:1139-1195]
     - name: "Google (Firebase Authentication)"
       role: "Sign-in and identity. Project arborfam-hub."

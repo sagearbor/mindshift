@@ -22,8 +22,8 @@ Then install python-dotenv and load it (already in requirements.txt).
 
 | Task | Model | Cost | Notes |
 |------|-------|------|-------|
-| Empathy suggestions (`/respond`) | `claude-3-haiku-20240307` | ~$0.00025/req | Already configured ✅ Fast + cheap |
-| Tone scoring (`/score`) | `claude-3-haiku-20240307` | ~$0.00025/req | Already configured ✅ |
+| Empathy suggestions (`/respond`) | `claude-haiku-4-5-20251001` | ~$0.001/req | Already configured ✅ Fast + cheap |
+| Tone scoring (`/score`) | `claude-haiku-4-5-20251001` | ~$0.001/req | Already configured ✅ |
 | If you want cheaper | `claude-3-5-haiku-20241022` | Slightly cheaper | Drop-in replacement |
 
 **Run live tone tests after:**

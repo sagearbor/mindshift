@@ -386,7 +386,7 @@ def anthropic_system_blocks(system: str, cache: bool) -> str | list[dict]:
 # both server/main.py's MINDSHIFT_MODEL env-var default and
 # server/watch/services.py's build_llm() fallback import this constant
 # instead of each hardcoding their own copy of the literal.
-DEFAULT_MODEL = "claude-3-haiku-20240307"
+DEFAULT_MODEL = "claude-haiku-4-5-20251001"
 
 
 class LLMClient:
