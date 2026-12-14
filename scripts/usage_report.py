@@ -66,7 +66,7 @@ LLM_PRICES: dict[str, dict[str, float]] = {
                           "cache_read": 0.30, "cache_write": 3.75},
     "claude-opus-5":     {"input": 5.00, "output": 25.00,
                           "cache_read": 0.50, "cache_write": 6.25},
-    # The repo's historical default (llm_client.DEFAULT_MODEL). Legacy Haiku 3
+    # The repo default until 2026-12 (llm_client.DEFAULT_MODEL then). Legacy Haiku 3
     # list price, kept so a deployment still on it prices correctly.
     "claude-3-haiku-20240307": {"input": 0.25, "output": 1.25,
                                 "cache_read": 0.03, "cache_write": 0.30},

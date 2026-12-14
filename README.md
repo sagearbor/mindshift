@@ -24,7 +24,7 @@ cd server && uvicorn main:app --reload   # http://localhost:8000
 Configuration (env vars):
 
 ```bash
-MINDSHIFT_MODEL=claude-3-haiku-20240307   # default LLM (see PRD §12 for provider rules)
+MINDSHIFT_MODEL=claude-haiku-4-5-20251001   # default LLM (see PRD §12 for provider rules)
 ANTHROPIC_API_KEY=...                      # required for real LLM calls (tests mock it)
 MINDSHIFT_DB_PATH=mindshift.db             # SQLite path
 

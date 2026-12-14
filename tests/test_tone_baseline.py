@@ -21,7 +21,7 @@ import pytest
 # Ensure server/ is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
-from llm_client import LLMClient  # noqa: E402
+from llm_client import DEFAULT_MODEL, LLMClient  # noqa: E402
 from llm_cache import LLMResponseCache  # noqa: E402
 
 HAS_API_KEY = bool(os.environ.get("ANTHROPIC_API_KEY"))
@@ -199,7 +199,7 @@ def cached_llm():
     Only used by tests explicitly opting in to live-API-with-cache mode."""
     if not HAS_API_KEY:
         pytest.skip("ANTHROPIC_API_KEY not set — skipping live-cached test")
-    client = LLMClient(model=os.environ.get("MINDSHIFT_MODEL", "claude-3-haiku-20240307"))
+    client = LLMClient(model=os.environ.get("MINDSHIFT_MODEL", DEFAULT_MODEL))
     return LLMResponseCache(client)
 
 
