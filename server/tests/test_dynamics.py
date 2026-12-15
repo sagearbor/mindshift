@@ -500,6 +500,39 @@ async def test_counterfactual_happy_path(client):
 
 
 @pytest.mark.anyio
+async def test_counterfactual_count_hint_off_by_default(client, monkeypatch):
+    """The prompt is unchanged unless MINDSHIFT_COUNTERFACTUAL_COUNT_HINT is set."""
+    monkeypatch.delenv("MINDSHIFT_COUNTERFACTUAL_COUNT_HINT", raising=False)
+    llm = _mock_llm(_counterfactual_json([10] * 8))
+    with patch("main.get_llm_client", return_value=llm):
+        resp = await client.post("/analyze/counterfactual", json={
+            "turns": FIXTURE_TURNS, "pivot_index": 4,
+        })
+    assert resp.status_code == 200
+    user = llm.complete.call_args.kwargs["user"]
+    assert "exactly 8 integers" not in user
+    assert user.rstrip().endswith(FIXTURE_TURNS[4]["text"])
+
+
+@pytest.mark.anyio
+async def test_counterfactual_count_hint_states_the_exact_count(client, monkeypatch):
+    """With the flag on, the request names how many heats are wanted and for
+    which turns. Models asked only for "one per turn from the pivot" miscount
+    (2026-12-15 replay: 10 of 13 misaligned on Haiku 4.5, 13 of 13 on 5.5)."""
+    monkeypatch.setenv("MINDSHIFT_COUNTERFACTUAL_COUNT_HINT", "1")
+    llm = _mock_llm(_counterfactual_json([10] * 8))
+    with patch("main.get_llm_client", return_value=llm):
+        resp = await client.post("/analyze/counterfactual", json={
+            "turns": FIXTURE_TURNS, "pivot_index": 4, "context": "chores",
+        })
+    assert resp.status_code == 200
+    user = llm.complete.call_args.kwargs["user"]
+    assert "exactly 8 integers" in user
+    assert "turns 4 through 11" in user
+    assert "Context: chores" in user
+
+
+@pytest.mark.anyio
 async def test_counterfactual_retries_once_after_bad_json(client):
     """The counterfactual endpoint gets the same single corrective retry."""
     good = _counterfactual_json([10, 12, 8, 11, 9, 13, 7, 6])
