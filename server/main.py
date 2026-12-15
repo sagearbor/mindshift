@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 import consent
 import diarize_local
 import dynamics
+import text_emotion
 import episodes
 import link_fetch
 import live_sessions
@@ -543,6 +544,13 @@ class VoiceOut(BaseModel):
     speech_rate: Optional[float] = None
 
 
+class TextEmotionOut(BaseModel):
+    """One turn's emotion read from the transcript alone (no audio)."""
+    label: str  # anger | disgust | fear | happiness | neutral | sadness
+    confidence: float  # the model's probability for ``label``, 0-1
+    probs: dict[str, float]
+
+
 class PerTurnOut(BaseModel):
     index: int
     speaker: str
@@ -554,6 +562,10 @@ class PerTurnOut(BaseModel):
     # here as an Optional default keeps the /analyze response byte-compatible
     # (voice is simply null), while /analyze/upload fills it when prosody ran.
     voice: Optional[VoiceOut] = None
+    # Emotion named from the words (text_emotion.py). None unless
+    # MINDSHIFT_TEXT_EMOTION is on (default OFF), and None for any turn the
+    # labeller gave nothing usable for — a gap, never a made-up "neutral".
+    emotion: Optional[TextEmotionOut] = None
 
 
 class HorsemenOut(BaseModel):
@@ -2977,6 +2989,21 @@ async def _run_analysis(
     deescalation = dynamics.compute_deescalation(speakers, heats)
     triggers = dynamics.extract_triggers(speakers, heats, trigger_phrases)
 
+    # Dark (MINDSHIFT_TEXT_EMOTION, default OFF): name each turn's emotion from
+    # the words with one extra small LLM call per ~12 turns. Optional by
+    # design — any failure leaves ``emotion`` null and the analysis intact.
+    emotions: list[dict | None] = [None] * len(turns)
+    if text_emotion.enabled():
+        try:
+            emotions = await asyncio.to_thread(
+                text_emotion.label_turns,
+                [(t.speaker, t.text) for t in turns],
+                llm.complete,
+            )
+        except Exception as exc:  # noqa: BLE001 — never sink /analyze on an optional label
+            logger.warning("text emotion labelling failed: %s", exc)
+            emotions = [None] * len(turns)
+
     per_turn = [
         PerTurnOut(
             index=i,
@@ -2985,6 +3012,7 @@ async def _run_analysis(
             markers=markers[i],
             is_spike=spikes[i],
             trigger_phrase=trigger_phrases[i],
+            emotion=(None if emotions[i] is None else TextEmotionOut(**emotions[i])),
             voice=(
                 None if voice_labels is None
                 else VoiceOut(
