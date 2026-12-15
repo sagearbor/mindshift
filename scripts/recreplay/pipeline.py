@@ -69,6 +69,9 @@ class RunOptions:
     skip_phone: bool = False
     skip_server: bool = False
     skip_ceiling: bool = False                   # no same-recording enrollment ceiling run (sweeps)
+    llm_offline: bool | None = None              # None = follow inputs.offline. False with an offline
+                                                 # fixture = STT stays cache-only, the LLM may record
+                                                 # (scripts/coach_scorecard.py --record)
     log: list[str] = field(default_factory=list)
 
 
@@ -265,7 +268,8 @@ def run(inp: RunInputs, opts: RunOptions) -> dict:
             url=opts.url, mode=mode, session_context=opts.session_context or notes.setting,
             relationship=opts.relationship or notes.relationship,
             library_item_ids=opts.library_item_ids if opts.library_item_ids is not None else notes.library_item_ids,
-            speed=opts.speed, llm_cache_dir=inp.llm_cache_dir, offline=inp.offline,
+            speed=opts.speed, llm_cache_dir=inp.llm_cache_dir,
+            offline=inp.offline if opts.llm_offline is None else opts.llm_offline,
             replay_latency=opts.replay_latency, profile=profile,
             id_token=opts.id_token, email=opts.email, password=opts.password, llm_model=opts.llm_model,
         )

@@ -7,8 +7,14 @@
  * Persisted per account like modePrefs.ts. A module-level current value lets
  * the audio hook / fast loop read the choice synchronously at use time.
  */
-import { Platform } from "react-native";
-import * as SecureStore from "expo-secure-store";
+// react-native / expo-secure-store are required LAZILY, inside the two storage
+// helpers below: fastLoop.ts imports this module, and the recording-replay
+// CLIs run the fast loop under plain Node (tsx), where an eager
+// `import "react-native"` cannot even be parsed (it killed every replay from
+// 1.20.0 on; pinned by __tests__/replay.noNativeImports.test.ts).
+const isWeb = (): boolean =>
+  (require("react-native") as typeof import("react-native")).Platform.OS === "web";
+const secureStore = () => require("expo-secure-store") as typeof import("expo-secure-store");
 
 export interface LanguageOption {
   label: string;
@@ -59,17 +65,17 @@ function webStorage(): Storage | null {
 }
 async function read(key: string): Promise<string | null> {
   try {
-    return Platform.OS === "web"
+    return isWeb()
       ? webStorage()?.getItem(key) ?? null
-      : await SecureStore.getItemAsync(key);
+      : await secureStore().getItemAsync(key);
   } catch {
     return null;
   }
 }
 async function write(key: string, value: string): Promise<void> {
   try {
-    if (Platform.OS === "web") webStorage()?.setItem(key, value);
-    else await SecureStore.setItemAsync(key, value);
+    if (isWeb()) webStorage()?.setItem(key, value);
+    else await secureStore().setItemAsync(key, value);
   } catch {
     // Fail-open: the choice still applies to this session.
   }

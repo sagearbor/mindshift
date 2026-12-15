@@ -1,0 +1,61 @@
+{
+ "_note": "Committed coach-scorecard fixtures (scripts/coach_scorecard.py, server/tests/test_coach_scorecard_gate.py). Each is a turn_local dump the phone's real loop produced (../replay/, regenerated with apps/mobile/src/live/replay/cli.ts --dump) plus its committed WAV; the server half is replayed live against llm_cache/ (real model replies, recorded once with `python scripts/coach_scorecard.py --committed-only --record`). Scenes are synthetic (TTS); family_real and poker6_real are short real clips already in git.",
+ "fixtures": [
+  {
+   "name": "scripted_triggers",
+   "dump": "scripted_triggers.json",
+   "meta": "scripted_triggers_meta.json",
+   "duration_s": 150.0,
+   "session_context": "A couple at home after work, talking about a bad day",
+   "relationship": "partner"
+  },
+  {
+   "name": "scene_couple_escalation",
+   "dump": "../replay/turn_local_scene_couple_escalation_earpiece.json",
+   "wav": "../audio/test_recording_scene_couple_escalation.wav",
+   "meta": "../audio/test_recording_scene_couple_escalation_meta.json",
+   "session_context": "A couple at home in the evening going over a credit card statement",
+   "relationship": "partner"
+  },
+  {
+   "name": "scene_family3",
+   "dump": "../replay/turn_local_scene_family3_earpiece.json",
+   "wav": "../audio/test_recording_scene_family3.wav",
+   "meta": "../audio/test_recording_scene_family3_meta.json",
+   "session_context": "Family dinner prep at home: a parent, a teenager and the other parent",
+   "relationship": "child"
+  },
+  {
+   "name": "scene_meeting4",
+   "dump": "../replay/turn_local_scene_meeting4_earpiece.json",
+   "wav": "../audio/test_recording_scene_meeting4.wav",
+   "meta": "../audio/test_recording_scene_meeting4_meta.json",
+   "session_context": "A four-person work meeting",
+   "relationship": "coworker"
+  },
+  {
+   "name": "family_real",
+   "dump": "../replay/turn_local_family_real_earpiece.json",
+   "wav": "../audio/test_recording_family_real.wav",
+   "meta": "../audio/test_recording_family_real_meta.json",
+   "session_context": "Family at home, everyone saying a short hello in turn",
+   "relationship": "other"
+  },
+  {
+   "name": "poker6_real",
+   "dump": "../replay/turn_local_poker6_real_earpiece.json",
+   "wav": "../audio/test_recording_poker6_real.wav",
+   "meta": "../audio/test_recording_poker6_real_meta.json",
+   "session_context": "Poker night with five friends, each speaking in turn",
+   "relationship": "friend"
+  },
+  {
+   "name": "empty_transcript",
+   "dump": "empty_transcript.json",
+   "duration_s": 14.0,
+   "known_speakers": 0,
+   "session_context": "Quiet room",
+   "relationship": "other"
+  }
+ ]
+}

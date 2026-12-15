@@ -184,6 +184,52 @@ class TestTemperatureRules:
         c.complete(system="s", user="u")
         assert "temperature" not in underlying.messages.create.call_args.kwargs
 
+    def test_haiku_5_omits_temperature(self):
+        # Haiku 5.5 answers 400 to any non-default sampling parameter.
+        assert self._make_client("claude-haiku-5-5")._resolve_temperature(0.7) is None
+
+    def test_haiku_5_request_disables_thinking_and_widens_max_tokens(self):
+        # Haiku 5.5 thinks by default (which would spend the small max_tokens
+        # caps and delay the first token) and its tokenizer counts ~30% more
+        # tokens for the same text.
+        c = self._make_client("claude-haiku-5-5")
+        kwargs = c._anthropic_kwargs("s", "u", None, 512, None)
+        assert kwargs["thinking"] == {"type": "disabled"}
+        assert kwargs["max_tokens"] == 666
+        assert "temperature" not in kwargs
+
+    def test_haiku_5_thinking_can_be_left_adaptive(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING", "adaptive")
+        c = self._make_client("claude-haiku-5-5")
+        assert "thinking" not in c._anthropic_kwargs("s", "u", None, 512, None)
+
+    def test_haiku_4_5_request_shape_is_unchanged(self):
+        c = self._make_client("claude-haiku-4-5-20251001")
+        kwargs = c._anthropic_kwargs("s", "u", 0.7, 512, None)
+        assert "thinking" not in kwargs
+        assert kwargs["max_tokens"] == 512
+        assert kwargs["temperature"] == 0.7
+
+    def test_anthropic_complete_reads_text_blocks_by_type(self):
+        # A response may begin with a thinking block; the answer is the text.
+        thinking = MagicMock(type="thinking")
+        del thinking.text
+        underlying = MagicMock()
+        underlying.messages.create.return_value.content = [
+            thinking, MagicMock(type="text", text='{"a":'), MagicMock(type="text", text="1}")]
+        c = self._make_client("claude-haiku-5-5")
+        c._client = underlying
+        assert c.complete(system="s", user="u") == '{"a":1}'
+
+    def test_anthropic_complete_raises_on_refusal(self):
+        underlying = MagicMock()
+        underlying.messages.create.return_value.content = []
+        underlying.messages.create.return_value.stop_reason = "refusal"
+        c = self._make_client("claude-haiku-5-5")
+        c._client = underlying
+        with pytest.raises(RuntimeError, match="refus"):
+            c.complete(system="s", user="u")
+
     def test_gpt4o_passes_temperature(self):
         c = self._make_client("gpt-4o-mini")
         assert c._resolve_temperature(0.5) == 0.5
