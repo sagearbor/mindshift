@@ -167,6 +167,7 @@ def test_a_cache_miss_makes_the_row_incomplete_and_keeps_it_out_of_the_pool():
     b["server"]["llm"] = {"hits": 1, "misses": 1, "offline_misses": 1}
     miss = _measure(b)
     ok = _measure(_bundle([(14.5, 0, "nudge", "Soften your tone", True)]))
+    ok["moments"] = {"hits": 1, "total": 3, "chance_hits": 0.2, "window_s": 6.0}
     assert miss["status"] == "incomplete" and "no cached reply" in miss["status_reason"]
     card = sc.assemble([{**miss, "name": "m", "group": "owner"}, {**ok, "name": "k", "group": "owner"}],
                        model="m", record=False, command="x")

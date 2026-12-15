@@ -311,8 +311,11 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
         alts = [a for a in (ln.get("all") or []) if a]
         nudges.append({
             "t": ln["at_s"], "channel": channel, "source": ln["source"], "kind": ln["kind"], "text": text,
-            "importance": ln.get("importance"), "latency_ms": ln.get("latency_ms"),
-            "first_words_ms": ln.get("first_words_ms"), "from_sent_ms": ln.get("from_sent_ms"),
+            "importance": ln.get("importance"),
+            # faster than real time, arrival times say nothing about latency
+            "latency_ms": ln.get("latency_ms") if speed == 1.0 else None,
+            "first_words_ms": ln.get("first_words_ms") if speed == 1.0 else None,
+            "from_sent_ms": ln.get("from_sent_ms") if speed == 1.0 else None,
             "turn_end_s": ln.get("turn_end_s"), "answers": ln.get("utterance_text"),
             "answers_speaker": ln.get("turn_speaker"),
             "addressed": "unknown" if truth_w is None else "wearer" if truth_w else "other",
@@ -434,6 +437,9 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
                      "self_turns": sum(1 for t in turns if t.get("is_self") is True)},
         "turns": {"sent": len(turns), "empty_text": len(empty_turns)},
         "identity": ident,
+        # annotated "a coach should speak here" moments (score.py), when the fixture has them
+        "moments": (lambda m: {"hits": m.get("hits"), "total": m.get("total"), "chance_hits": m.get("chance_hits"),
+                               "window_s": m.get("window_s")} if m and m.get("total") else None)(sc.get("moments")),
         "tone": {"phone_labels": dict(tones.most_common()),
                  "frustration_mean": round(sum(frus) / len(frus), 1) if frus else None,
                  "frustration_max": max(frus) if frus else None,
@@ -549,6 +555,11 @@ def pool(rows: list[dict], label: str = "all") -> dict:
             "false_self": sum(r["identity"]["false_self"] for r in rs),
             "never_recognised": [r["name"] for r in rs if r["identity"]["wearer_turns"] and not r["identity"]["wearer_recognised"]],
         })([r for r in ok if r.get("identity")]),
+        "moments": (lambda rs: {
+            "fixtures": len(rs), "hits": sum(r["moments"]["hits"] or 0 for r in rs),
+            "total": sum(r["moments"]["total"] or 0 for r in rs),
+            "chance_hits": round(sum(r["moments"]["chance_hits"] or 0.0 for r in rs), 1),
+        })([r for r in ok if r.get("moments")]),
         "llm_calls": sum(r["llm"]["calls"] for r in ok), "llm_errors": sum(r["llm"]["errors"] for r in ok),
         "speaker_count": {"fixtures_with_known": len(spk),
                           "exact": sum(1 for a, b in spk if a == b),
@@ -616,13 +627,14 @@ _CSS = """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,
 "Segoe UI",Roboto,sans-serif}main{max-width:860px;margin:0 auto;padding:14px}h1{font-size:21px;margin:6px 0}
 h2{font-size:17px;margin:22px 0 8px}p{margin:6px 0}.sub{color:var(--ink2);font-size:13px}
-.card{background:var(--surface);border-radius:10px;padding:12px;margin:10px 0;overflow:hidden}
+.card{background:var(--surface);border-radius:10px;padding:12px;margin:10px 0;overflow:hidden;min-width:0}
+main,details,.tiles,.tile{min-width:0}html,body{overflow-x:hidden}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px}
 .tile{background:var(--surface);border-radius:10px;padding:10px}.tile b{display:block;font-size:22px;font-weight:650}
 .tile span{color:var(--ink2);font-size:12.5px}.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}
 svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font-size:11px}svg .lab{fill:var(--ink)}
 details{background:var(--surface);border-radius:10px;margin:8px 0;padding:0 12px}summary{cursor:pointer;padding:10px 0;
-display:flex;gap:8px;justify-content:space-between;align-items:baseline}summary .r{color:var(--ink2);font-size:13px;
+display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:space-between;align-items:baseline}summary .r{color:var(--ink2);font-size:13px;
 white-space:nowrap}details[open]{padding-bottom:12px}table{border-collapse:collapse;width:100%;font-size:12.5px}
 td,th{text-align:right;padding:4px 6px;border-bottom:1px solid var(--grid);vertical-align:top}
 td:first-child,th:first-child{text-align:left}.scroll{overflow-x:auto}.legend{display:flex;flex-wrap:wrap;gap:4px 12px;
@@ -666,8 +678,8 @@ def _bar_chart(rows: list[dict], grouping: str, cap: float) -> str:
     ok = [r for r in rows if r.get("status") in ("ok", "incomplete")]
     if not ok:
         return "<p class='sub'>No fixture replayed.</p>"
-    left, right, bar_h, gap, top = 150, 46, 14, 6, 18
-    width = 720
+    left, right, bar_h, gap, top = 132, 34, 14, 6, 18
+    width = 460
     plot = width - left - right
     vmax = max([cap * 1.1] + [r["nudges_per_10min"] or 0 for r in ok])
     step = 2 if vmax <= 14 else 5 if vmax <= 40 else 10
@@ -684,7 +696,7 @@ def _bar_chart(rows: list[dict], grouping: str, cap: float) -> str:
     for i, r in enumerate(ok):
         y = top + i * (bar_h + gap)
         name = r["name"] + (" *" if r["status"] == "incomplete" else "")
-        out.append(f'<text x="{left - 6}" y="{y + bar_h - 3}" text-anchor="end" class="lab">{_E(name[:22])}</text>')
+        out.append(f'<text x="{left - 6}" y="{y + bar_h - 3}" text-anchor="end" class="lab">{_E(name[:20])}</text>')
         dur = r["duration_s"] or 1
         x0 = left
         delivered = [n for n in r["nudge_list"] if n["channel"] in DELIVERED]
@@ -706,13 +718,13 @@ def _timeline(r: dict) -> str:
     tl, dur = r["timeline"], max(r["duration_s"], 1.0)
     lanes = list(tl["lanes"].items())
     lanes.sort(key=lambda kv: (kv[0] != tl["wearer_label"], kv[0]))
-    left, width, lane_h, top = 96, 720, 12, 26
-    plot = width - left - 8
+    left, width, lane_h, top = 84, 460, 12, 26
+    plot = width - left - 18
     rows_n = len(lanes) + 1
     height = top + rows_n * (lane_h + 5) + 22
     x = lambda t: left + plot * min(max(t, 0.0), dur) / dur  # noqa: E731
     out = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="Timeline of {_E(r["name"])}">']
-    tick = 10 if dur <= 90 else 30 if dur <= 240 else 60
+    tick = 10 if dur <= 60 else 30 if dur <= 200 else 60
     t = 0
     while t <= dur:
         out.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{top - 2}" y2="{height - 18}" stroke="var(--grid)"/>'
@@ -722,7 +734,7 @@ def _timeline(r: dict) -> str:
         y = top + i * (lane_h + 5)
         is_w = label == tl["wearer_label"]
         out.append(f'<text x="{left - 6}" y="{y + lane_h - 2}" text-anchor="end" class="lab">'
-                   f'{_E(("wearer " if is_w else "") + str(label))[:15]}</text>')
+                   f'{_E(("★ " if is_w else "") + str(label))[:13]}</text>')
         for a, b in spans:
             out.append(f'<rect x="{x(a):.1f}" y="{y}" width="{max(x(b) - x(a), 1):.1f}" height="{lane_h}" rx="2" '
                        f'fill="var(--{"lane-w" if is_w else "lane"})"/>')
@@ -782,6 +794,8 @@ def _fixture_block(r: dict) -> str:
         + (f'Against the truth: the phone recognised the wearer on {r["identity"]["wearer_recognised"]} of '
            f'{r["identity"]["wearer_turns"]} wearer turns (first at {_fmt(r["identity"]["first_recognised_s"])} s) and '
            f'called someone else the wearer {r["identity"]["false_self"]} time(s). ' if r.get("identity") else "")
+        + (f'Annotated coach moments that got a nudge in time: {r["moments"]["hits"]} of {r["moments"]["total"]}. '
+           if r.get("moments") else "")
         + f'Coach LLM calls: {r["llm"]["calls"]} ({r["llm"]["offline_misses"]} without a cached reply). '
         f'Phone tone labels: {_E(tone)}.' + (f' Annotated emotion: {_E(emo)}.' if emo else "")
         + ("" if r.get("phone_half_replayed", True) else " Server half only: this committed fixture is a frozen phone "
@@ -835,6 +849,8 @@ def render_html(card: dict, *, findings_html: str = "", title: str = "Coach scor
         tile(_pc(p["addressed_wearer_share"]), "of nudges answered the wearer's own turn"),
         tile(_pc(p["during_wearer_share"]), "landed while the wearer was talking"),
         tile(_pc(p["during_other_share"]), "landed while someone else was talking"),
+        tile(f'{p["moments"]["hits"]} of {p["moments"]["total"]}',
+             f'annotated coach moments got a nudge in time (chance alone: {p["moments"]["chance_hits"]})'),
         tile(_fmt(p["latency"]["p50_ms"], 0, " ms"), f'median speech-end to line (n={p["latency"]["n"]})'),
         tile(str(p["label_leaks"]), "label leaks (\"Speaker B\" said aloud)", zero(p["label_leaks"])),
         tile(str(p["empty_nudges"] + p["duplicate_nudges"]), "empty or repeated lines", zero(p["empty_nudges"] + p["duplicate_nudges"])),
@@ -885,7 +901,7 @@ head count the phone used the right number of voice labels in {sc["exact"]}, too
 <div class="card"><ul>{skipped or "<li>Nothing was skipped.</li>"}</ul></div>
 {_unfrozen_block(card.get("unfrozen_inbox") or {})}
 <h2>Each recording</h2>
-<p class="sub">Open one for its timeline (grey bars: who really spoke; lower lane: the phone's turns and its guess at who;
+<p class="sub">Open one for its timeline (bars: who really spoke, ★ = the wearer; lower lane: the phone's turns and its guess at who;
 markers: nudges) and every line the coach produced.</p>
 {"".join(_fixture_block(r) for r in rows)}
 <details><summary><b>Full table</b><span class="r">{len(rows)} fixtures</span></summary><div class="scroll"><table>

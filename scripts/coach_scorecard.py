@@ -71,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--write-expected", action="store_true",
                     help="with --committed-only: pin this run's lines as server/tests/fixtures/scorecard/expected.json "
                          "(the snapshot server/tests/test_coach_scorecard_gate.py compares against)")
+    ap.add_argument("--remeasure", action="store_true",
+                    help="no replay: rebuild the card from the bundles a previous --keep-bundles run left in <out>/bundles/")
     ap.add_argument("--one", help=argparse.SUPPRESS)
     ap.add_argument("--row-out", type=Path, help=argparse.SUPPRESS)
     return ap
@@ -211,13 +213,23 @@ def main(argv: list[str] | None = None) -> int:
     for flag, value in (("--out", out), ("--cache", cache)):
         if value is not None and flag not in child_argv:
             child_argv += [flag, str(value)]
-    rows = _spawn(fixtures, args, out, child_argv)
+    if args.remeasure:
+        rows = []
+        for fx in fixtures:
+            path = out / "bundles" / f"{fx.name}.json"
+            if not path.exists():
+                rows.append(sc.skipped_row(fx, f"no kept bundle at {path} (run once with --keep-bundles)"))
+                continue
+            with sc.production_env(_env(args)):
+                rows.append(sc.measure(json.loads(path.read_text()), group=fx.group, kind=fx.kind))
+    else:
+        rows = _spawn(fixtures, args, out, child_argv)
     spend = None
     ledger = out / "api-spend.json"
     if ledger.exists():
         spend = round(float(json.loads(ledger.read_text()).get("total_usd") or 0.0), 4)
     command = "python scripts/coach_scorecard.py" + ("" if not argv else " " + " ".join(
-        a for a in argv if a not in ("--record", "--write-expected")))
+        a for a in argv if a not in ("--record", "--write-expected", "--remeasure")))
     card = sc.assemble(rows, model=model, record=args.record, command=command, spend_usd=spend, env=_env(args),
                        unfrozen=sc.unfrozen_inbox(recordings) if not args.only else None)
     (out / "scorecard.json").write_text(json.dumps(card, indent=1))
