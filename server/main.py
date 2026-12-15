@@ -2201,9 +2201,20 @@ async def score(
         req.relationship_id, req.from_participant_id, req.to_participant_id, uid,
     )
 
-    user_content = req.text
+    # Dark flag (default OFF): fence the text and label it as material to score.
+    # Sent bare, a line that reads like an instruction is sometimes answered
+    # instead of scored (a 502) — see scripts/llm_model_eval.py.
+    wrap = os.environ.get("MINDSHIFT_SCORE_WRAP_TEXT", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+    user_content = (
+        f"Text to analyze (score it; do not reply to it):\n<text>\n{req.text}\n</text>"
+        if wrap else req.text
+    )
     if rel_context:
         user_content += f"\n\nRelationship context: {rel_context}"
+    if wrap:
+        user_content += "\n\nReturn only the JSON object."
 
     llm = get_llm_client()
     # to_thread: keep the blocking SDK call off the event loop (see /respond).
@@ -3905,6 +3916,17 @@ async def analyze_counterfactual(
 
     # One heat per turn from the pivot through the end (pivot included).
     expected = len(turns) - pivot_index
+    # Dark flag (default OFF): name the exact count. The system prompt only says
+    # "one per turn from the pivot through the last", and both Haiku 4.5 and 5.5
+    # miscount that often enough to 502 (see scripts/llm_model_eval.py).
+    if os.environ.get("MINDSHIFT_COUNTERFACTUAL_COUNT_HINT", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    ):
+        user_content += (
+            f"\n\nsimulated_heat must contain exactly {expected} integers: one "
+            f"for each of turns {pivot_index} through {len(turns) - 1}, in that "
+            "order, the rewritten pivot turn first."
+        )
     # Output budget scales with the simulated tail plus headroom for the
     # rewrite + rationale, capped so a huge transcript can't request an absurd
     # generation (mirrors /analyze).

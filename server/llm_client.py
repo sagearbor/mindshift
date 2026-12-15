@@ -70,13 +70,14 @@ _DELTA, _DONE, _ERROR = "delta", "done", "error"
 class _Attempt:
     """One in-flight streaming request of a :class:`HedgedStream`."""
 
-    __slots__ = ("index", "cancel", "stream", "started_at")
+    __slots__ = ("index", "cancel", "stream", "started_at", "stop_reason")
 
     def __init__(self, index: int, started_at: float) -> None:
         self.index = index
         self.cancel = threading.Event()
         self.stream = None  # the SDK MessageStream once the connection is up
         self.started_at = started_at
+        self.stop_reason: str | None = None
 
 
 class HedgedStream:
@@ -134,6 +135,9 @@ class HedgedStream:
         self.attempts = 0
         self.first_token_ms: float | None = None
         self.usage: object = None  # the winner's final-message usage, once drained
+        # The winner's stop_reason ("end_turn", "max_tokens" = cut short, ...),
+        # once drained; None when the final message could not be read.
+        self.stop_reason: str | None = None
 
     # -- producer side --------------------------------------------------------
 
@@ -164,7 +168,10 @@ class HedgedStream:
                     return
                 usage = None
                 try:
-                    usage = stream.get_final_message().usage
+                    final = stream.get_final_message()
+                    usage = final.usage
+                    stop = getattr(final, "stop_reason", None)
+                    attempt.stop_reason = stop if isinstance(stop, str) else None
                 except Exception:  # noqa: BLE001 — accounting must never break a reply
                     logger.debug("Could not read streamed usage", exc_info=True)
                 self._q.put((attempt, _DONE, usage))
@@ -296,6 +303,7 @@ class HedgedStream:
 
     def _finish(self, usage: object) -> None:
         self.usage = usage
+        self.stop_reason = getattr(self._winner, "stop_reason", None)
         if self._on_usage is not None:
             self._on_usage(usage)
         self._emit("done")
@@ -342,6 +350,28 @@ _ANTHROPIC_NO_SAMPLING_RE = re.compile(
 #     `max_tokens` tuned on Haiku 4.5 would cut equivalent output short.
 _ANTHROPIC_HAIKU5_RE = re.compile(r"^claude-haiku-5(-|$)")
 HAIKU5_MAX_TOKENS_SCALE = 1.3
+# Two more Haiku 5.x request knobs, both read per call and both OFF (unset)
+# by default, so the request is the one above unless a deployment opts in:
+#   * MINDSHIFT_LLM_EFFORT = low | medium | high -> `output_config.effort`
+#     (the model's own default is medium). Haiku 4.5 rejects `effort`, so it
+#     is never sent there.
+#   * MINDSHIFT_LLM_THINKING_HEADROOM = N -> with MINDSHIFT_LLM_THINKING=
+#     adaptive, N extra `max_tokens` on every call. Thinking is billed and
+#     counted inside `max_tokens`; without room on top, a 26-token verifier
+#     cap is spent on thinking and the answer comes back empty or cut.
+HAIKU5_EFFORT_LEVELS = ("low", "medium", "high")
+
+
+def _haiku5_effort() -> str | None:
+    value = (os.getenv("MINDSHIFT_LLM_EFFORT") or "").strip().lower()
+    return value if value in HAIKU5_EFFORT_LEVELS else None
+
+
+def _haiku5_thinking_headroom() -> int:
+    try:
+        return max(0, int(os.getenv("MINDSHIFT_LLM_THINKING_HEADROOM") or 0))
+    except ValueError:
+        return 0
 
 
 # A cache-marked PREFIX (the coach library's full-mode block) is sent as its
@@ -408,6 +438,10 @@ class LLMClient:
     # like a constructed one.
     cache_system_prompt: bool = PROMPT_CACHE_ENABLED
     last_usage: dict[str, int] | None = None
+    # stop_reason of the most recent Anthropic call on this client (like
+    # last_usage: per client, so only meaningful to a sequential caller such
+    # as the bench scripts). "max_tokens" means the output was cut short.
+    last_stop_reason: str | None = None
 
     def __init__(
         self,
@@ -485,7 +519,19 @@ class LLMClient:
             self.__dict__["_hedge_totals"] = totals
         return totals
 
+    def _note_stop_reason(self, stop_reason: object, max_tokens: object = None) -> None:
+        self.last_stop_reason = stop_reason if isinstance(stop_reason, str) else None
+        if stop_reason == "max_tokens":
+            # A cut-off answer usually surfaces later as a JSON parse error;
+            # this line is how the cause shows up in the logs.
+            logger.warning(
+                "LLM output truncated (stop_reason=max_tokens) model=%s max_tokens=%s",
+                self.model, max_tokens,
+            )
+
     def _on_hedge_event(self, event: str, stream: HedgedStream) -> None:
+        if event == "done":
+            self._note_stop_reason(getattr(stream, "stop_reason", None))
         with _usage_lock:
             totals = self.hedge_totals
             if event == "start":
@@ -708,15 +754,20 @@ class LLMClient:
         boundary (see :func:`anthropic_system_blocks`).
         """
         haiku5 = bool(_ANTHROPIC_HAIKU5_RE.match(self.model))
+        thinking_off = haiku5 and (
+            os.getenv("MINDSHIFT_LLM_THINKING") or "disabled"
+        ).strip().lower() != "adaptive"
         if haiku5:
             max_tokens = math.ceil(max_tokens * HAIKU5_MAX_TOKENS_SCALE)
+            if not thinking_off:
+                max_tokens += _haiku5_thinking_headroom()
         kwargs: dict = dict(
             model=self.model,
             max_tokens=max_tokens,
             system=anthropic_system_blocks(system, self.cache_system_prompt),
             messages=[{"role": "user", "content": user}],
         )
-        if haiku5 and (os.getenv("MINDSHIFT_LLM_THINKING") or "disabled").strip().lower() != "adaptive":
+        if thinking_off:
             kwargs["thinking"] = {"type": "disabled"}
         if temp is not None:
             kwargs["temperature"] = temp
@@ -724,6 +775,9 @@ class LLMClient:
             kwargs["output_config"] = {
                 "format": {"type": "json_schema", "schema": response_schema},
             }
+        effort = _haiku5_effort() if haiku5 else None
+        if effort is not None:
+            kwargs.setdefault("output_config", {})["effort"] = effort
         return kwargs
 
     def _stream_anthropic(
@@ -761,6 +815,7 @@ class LLMClient:
         kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema)
         message = self._client.messages.create(**kwargs)
         self._record_usage(getattr(message, "usage", None))
+        self._note_stop_reason(getattr(message, "stop_reason", None), kwargs["max_tokens"])
         # Read the answer by block type, never by position: a response can
         # begin with thinking blocks, and a safety refusal carries no text.
         if getattr(message, "stop_reason", None) == "refusal":

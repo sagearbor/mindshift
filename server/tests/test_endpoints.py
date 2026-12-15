@@ -340,6 +340,36 @@ async def test_respond_llm_runs_off_event_loop(client):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.anyio
+async def test_score_text_sent_bare_by_default(client, monkeypatch):
+    monkeypatch.delenv("MINDSHIFT_SCORE_WRAP_TEXT", raising=False)
+    with patch("main.get_llm_client") as mock_get:
+        mock_client = MagicMock()
+        mock_client.complete.return_value = MOCK_SCORE_JSON
+        mock_get.return_value = mock_client
+        resp = await client.post("/score", json={"text": "Okay, let's start."})
+    assert resp.status_code == 200
+    assert mock_client.complete.call_args.kwargs["user"] == "Okay, let's start."
+
+
+@pytest.mark.anyio
+async def test_score_wrap_flag_marks_the_text_as_material(client, monkeypatch):
+    """With MINDSHIFT_SCORE_WRAP_TEXT on, the text is fenced and labelled, so a
+    line that reads like an instruction ("Okay, let's start. First item: ...")
+    is scored rather than answered (seen on Haiku 5.5, 2026-12-15 replay)."""
+    monkeypatch.setenv("MINDSHIFT_SCORE_WRAP_TEXT", "1")
+    with patch("main.get_llm_client") as mock_get:
+        mock_client = MagicMock()
+        mock_client.complete.return_value = MOCK_SCORE_JSON
+        mock_get.return_value = mock_client
+        resp = await client.post("/score", json={"text": "Okay, let's start."})
+    assert resp.status_code == 200
+    user = mock_client.complete.call_args.kwargs["user"]
+    assert user.startswith("Text to analyze")
+    assert "<text>\nOkay, let's start.\n</text>" in user
+    assert user.rstrip().endswith("Return only the JSON object.")
+
+
+@pytest.mark.anyio
 async def test_score_success(client):
     with patch("main.get_llm_client") as mock_get:
         mock_client = MagicMock()

@@ -203,6 +203,71 @@ class TestTemperatureRules:
         c = self._make_client("claude-haiku-5-5")
         assert "thinking" not in c._anthropic_kwargs("s", "u", None, 512, None)
 
+    def test_haiku_5_effort_knob_is_off_by_default(self, monkeypatch):
+        monkeypatch.delenv("MINDSHIFT_LLM_EFFORT", raising=False)
+        c = self._make_client("claude-haiku-5-5")
+        assert "output_config" not in c._anthropic_kwargs("s", "u", None, 512, None)
+
+    def test_haiku_5_effort_knob_sets_output_config_effort(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_EFFORT", " Low ")
+        c = self._make_client("claude-haiku-5-5")
+        kwargs = c._anthropic_kwargs("s", "u", None, 512, None)
+        assert kwargs["output_config"] == {"effort": "low"}
+
+    def test_haiku_5_effort_knob_keeps_the_response_schema(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_EFFORT", "medium")
+        c = self._make_client("claude-haiku-5-5")
+        schema = {"type": "object"}
+        kwargs = c._anthropic_kwargs("s", "u", None, 512, schema)
+        assert kwargs["output_config"] == {
+            "format": {"type": "json_schema", "schema": schema}, "effort": "medium",
+        }
+
+    def test_effort_knob_ignores_unknown_values_and_other_models(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_EFFORT", "turbo")
+        c = self._make_client("claude-haiku-5-5")
+        assert "output_config" not in c._anthropic_kwargs("s", "u", None, 512, None)
+        # Haiku 4.5 answers 400 to `effort`: never send it there.
+        monkeypatch.setenv("MINDSHIFT_LLM_EFFORT", "low")
+        c = self._make_client("claude-haiku-4-5-20251001")
+        assert "output_config" not in c._anthropic_kwargs("s", "u", 0.7, 512, None)
+
+    def test_haiku_5_thinking_headroom_applies_only_when_thinking_is_on(self, monkeypatch):
+        # Thinking tokens count toward max_tokens; with thinking on, the caps
+        # sized for the answer alone need room on top or the answer is cut.
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_HEADROOM", "1000")
+        c = self._make_client("claude-haiku-5-5")
+        assert c._anthropic_kwargs("s", "u", None, 100, None)["max_tokens"] == 130
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING", "adaptive")
+        assert c._anthropic_kwargs("s", "u", None, 100, None)["max_tokens"] == 1130
+
+    def test_complete_records_stop_reason_and_warns_on_truncation(self, caplog):
+        underlying = MagicMock()
+        underlying.messages.create.return_value.content = [MagicMock(type="text", text='{"a"')]
+        underlying.messages.create.return_value.stop_reason = "max_tokens"
+        c = self._make_client("claude-haiku-5-5")
+        c._client = underlying
+        with caplog.at_level("WARNING", logger="llm_client"):
+            assert c.complete(system="s", user="u", max_tokens=20) == '{"a"'
+        assert c.last_stop_reason == "max_tokens"
+        assert any("max_tokens" in r.getMessage() for r in caplog.records)
+        underlying.messages.create.return_value.stop_reason = "end_turn"
+        c.complete(system="s", user="u")
+        assert c.last_stop_reason == "end_turn"
+
+    def test_stream_records_stop_reason(self):
+        underlying = MagicMock()
+        stream = underlying.messages.stream.return_value.__enter__.return_value
+        stream.text_stream = iter(["a", "b"])
+        stream.get_final_message.return_value.stop_reason = "max_tokens"
+        stream.get_final_message.return_value.usage = None
+        c = self._make_client("claude-haiku-5-5")
+        c._client = underlying
+        hedged = c.stream_complete(system="s", user="u")
+        assert "".join(hedged) == "ab"
+        assert hedged.stop_reason == "max_tokens"
+        assert c.last_stop_reason == "max_tokens"
+
     def test_haiku_4_5_request_shape_is_unchanged(self):
         c = self._make_client("claude-haiku-4-5-20251001")
         kwargs = c._anthropic_kwargs("s", "u", 0.7, 512, None)
