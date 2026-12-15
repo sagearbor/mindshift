@@ -377,6 +377,7 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
 
     return {
         "name": bundle.get("name"), "group": group, "kind": kind, "status": status, "status_reason": why,
+        "phone_half_replayed": kind == "recording",
         "duration_s": round(dur, 1), "speed": speed, "mode": (bundle.get("settings") or {}).get("mode"),
         "truth_source": truth_source if segs else None, "wearer_known": wearer_known,
         "counts": {c: counts.get(c, 0) for c in CHANNELS},
@@ -738,11 +739,20 @@ def _fixture_block(r: dict) -> str:
         f'Speakers: phone used {sp["phone_labels"]} voice labels (known: {_fmt(sp["known"])}); '
         f'{sp["unknown_turns"]} of {r["turns"]["sent"]} turns unattributed, {sp["self_turns"]} marked as the wearer. '
         f'Coach LLM calls: {r["llm"]["calls"]} ({r["llm"]["offline_misses"]} without a cached reply). '
-        f'Phone tone labels: {_E(tone)}.' + (f' Annotated emotion: {_E(emo)}.' if emo else "") + "</p>",
+        f'Phone tone labels: {_E(tone)}.' + (f' Annotated emotion: {_E(emo)}.' if emo else "")
+        + ("" if r.get("phone_half_replayed", True) else " Server half only: this committed fixture is a frozen phone "
+           "turn stream, so phone buzzes are not replayed here.") + "</p>",
         _legend([("voiced", "voiced line (circle)"), ("buzz", "buzz (diamond)"), ("shown", "shown only (ring)"),
                  ("wearer", "phone: wearer"), ("other", "phone: not wearer"), ("unknown", "phone: undecided")]),
         _timeline(r),
     ]
+    st = r["latency"].get("server_stages") or {}
+    if st and r["latency"]["llm_latency_replayed"]:
+        parts = [f'{k.replace("_", " ")} {v["p50"]:.0f}' for k, v in st.items() if isinstance(v, dict) and v.get("p50") is not None]
+        body.append(f'<p class="sub">Latency, median ms: speech end to line {_fmt(r["latency"]["p50_ms"], 0)} '
+                    f'(first words {_fmt(r["latency"]["first_words_p50_ms"], 0)}, from the phone sending the turn '
+                    f'{_fmt(r["latency"]["from_sent_p50_ms"], 0)}); phone buzz {_fmt(r["latency"]["buzz_p50_ms"], 0)}. '
+                    f'Server stages: {_E(", ".join(parts))}. The model time is the recorded reply time, replayed.</p>')
     if r.get("status_reason"):
         body.append(f'<p class="warn">{_E(r["status_reason"])}</p>')
     if rows:
