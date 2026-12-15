@@ -102,3 +102,38 @@ def test_turn_local_triggers_field_validates():
     assert TurnLocalEvent(**_turn_local()).triggers is None
     with pytest.raises(ValueError):
         TurnLocalEvent(**_turn_local(triggers=["nonsense"]))
+
+
+# --- loose trigger (MINDSHIFT_TRIGGER_LOOSE, default OFF) -------------------
+
+def test_loose_trigger_is_off_by_default(trigger_on, monkeypatch):
+    monkeypatch.delenv("MINDSHIFT_TRIGGER_LOOSE", raising=False)
+    llm, [ev] = _run([
+        _turn_local(text=CALM, start_time=0.0, end_time=3.0, is_self=False),
+        _turn_local(text=CALM + " Again.", start_time=20.0, end_time=23.0, is_self=True),
+        _turn_local(text=HEATED, start_time=40.0, end_time=42.0, is_self=False),
+    ], 1)
+    assert ev["utterance_text"] == HEATED
+    assert len(llm.users) == 1   # the two calm turns were never sent
+
+
+def test_loose_turn_mode_sends_calm_turns_subject_to_the_gap(trigger_on, monkeypatch):
+    monkeypatch.setenv("MINDSHIFT_TRIGGER_LOOSE", "turn")
+    llm, finals = _run([
+        _turn_local(text=CALM, start_time=0.0, end_time=3.0, is_self=False),              # sent (first call)
+        _turn_local(text=CALM + " Again.", start_time=5.0, end_time=8.0, is_self=True),   # 5 s later: not sent
+        _turn_local(text=CALM + " Then.", start_time=20.0, end_time=23.0, is_self=True),  # 20 s later: sent
+    ], 2)
+    assert [f["utterance_text"] for f in finals] == [CALM, CALM + " Then."]
+    assert len(llm.users) == 2
+
+
+def test_loose_trigger_does_not_bypass_the_turn_skip(trigger_on, monkeypatch):
+    monkeypatch.setenv("MINDSHIFT_TRIGGER_LOOSE", "turn")
+    monkeypatch.setenv("MINDSHIFT_TURN_SKIP", "1")
+    llm, [ev] = _run([
+        _turn_local(text="Yeah.", start_time=0.0, end_time=0.5, is_self=False),
+        _turn_local(text=CALM, start_time=2.0, end_time=5.0, is_self=False),
+    ], 1)
+    assert ev["utterance_text"] == CALM
+    assert len(llm.users) == 1

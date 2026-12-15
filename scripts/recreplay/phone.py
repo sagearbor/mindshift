@@ -12,7 +12,9 @@ annotation exists) or nothing (``neutral``).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 import os
 import subprocess
 from pathlib import Path
@@ -108,6 +110,19 @@ def build_meta(
     return meta, source
 
 
+def _phone_cache_path(wav: Path, meta_path: Path, mode: str, enroll: str, profile: Path | None) -> Path | None:
+    root = os.getenv("MINDSHIFT_REPLAY_PHONE_CACHE", "").strip()
+    if not root:
+        return None
+    h = hashlib.sha256()
+    h.update(Path(wav).read_bytes())
+    h.update(Path(meta_path).read_bytes())
+    h.update(f"|{mode}|{enroll}|".encode())
+    if enroll == "profile" and profile is not None and Path(profile).exists():
+        h.update(Path(profile).read_bytes())
+    return Path(root) / f"{h.hexdigest()[:32]}.json"
+
+
 def run_phone(
     wav: Path, meta_path: Path, out: Path, *, mode: str = "earpiece", enroll: str = "profile",
     profile: Path | None = None, timeout_s: float = 900.0,
@@ -121,6 +136,16 @@ def run_phone(
            "--mode", "earpiece" if mode == "room" else mode, "--enroll", enroll]
     if enroll == "profile":
         cmd += ["--profile", str(profile)]
+    # MINDSHIFT_REPLAY_PHONE_CACHE=<dir>: the phone loop is a pure function of
+    # (audio, meta, mode, enrolment), and it is the CPU-heavy part of a
+    # replay. Comparing several SERVER settings on the same recordings can
+    # reuse it instead of running it once per setting. Off unless set.
+    cached = _phone_cache_path(wav, meta_path, mode, enroll, profile)
+    if cached is not None and cached.exists():
+        shutil.copyfile(cached, out)
+        data = json.loads(Path(out).read_text())
+        data["_stdout"] = f"(phone loop reused from {cached.name})"
+        return data
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join([env.get("PATH", ""), *_EXTRA_BIN])
     proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env, capture_output=True, text=True,
@@ -128,6 +153,11 @@ def run_phone(
     if proc.returncode != 0 or not Path(out).exists():
         raise PhoneReplayUnavailable(f"phone replay failed ({proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}")
     data = json.loads(Path(out).read_text())
+    if cached is not None:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cached.with_suffix(f".{os.getpid()}.tmp")
+        shutil.copyfile(out, tmp)
+        os.replace(tmp, cached)
     data["_stdout"] = proc.stdout.strip()[-400:]
     return data
 

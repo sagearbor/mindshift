@@ -1776,6 +1776,9 @@ class SessionContext:
     # Speak gate (coach_gate.SpeakGate): session seconds (the answered
     # turn's end) of the last line sent with speak=True; None = none yet.
     last_spoken_t: float | None = None
+    # Loose trigger memory (coach_trigger.LooseState; MINDSHIFT_TRIGGER_LOOSE,
+    # default OFF - untouched unless the flag is set).
+    loose_state: "coach_trigger.LooseState" = field(default_factory=coach_trigger.LooseState)
     # Mid-stream identity (2026-10-07): labels CONFIRMED as someone other
     # than the wearer (phone/server voiceprint verdict, or the user naming
     # the label as another person), the labels with a server voiceprint
@@ -3283,10 +3286,30 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
                 phone_triggers=phone_triggers,
                 library=lib.phrases() if lib is not None and hasattr(lib, "phrases") else None,
             )
+            # Loose trigger (MINDSHIFT_TRIGGER_LOOSE, default OFF): loudness
+            # against the session so far, a cut-in, or just a turn end after
+            # a minimum gap - reasons to ASK the model that need no English
+            # word list. Prompt v4 can still answer with silence.
+            loose = False
+            if coach_trigger.loose_mode():
+                prosody = (tone_context or {}).get("prosody") or {}
+                loose = coach_trigger.loose_evaluate(
+                    ctx.loose_state,
+                    end_s=float(utterance.end_time),
+                    rms_dbfs=prosody.get("rms_dbfs") if isinstance(prosody.get("rms_dbfs"), (int, float)) else None,
+                    cut_in=coach_trigger.is_cut_in([
+                        (u.speaker, float(u.start_time), float(u.end_time)) for u in ctx.utterances[-2:]
+                    ]) if ctx.utterances and ctx.utterances[-1] is utterance else False,
+                )
+            if loose:
+                verdict = coach_trigger.TriggerVerdict(
+                    triggers=verdict.triggers + ("loose",), heat=verdict.heat, evidence=verdict.evidence,
+                )
             if not verdict.fires:
                 queue_stats["untriggered"] = queue_stats.get("untriggered", 0) + 1
                 logger.debug("Session %s: turn not coached (no trigger)", session_id)
                 return
+            ctx.loose_state.note_call(float(utterance.end_time))
             if (coach_prompt_v3.enabled() and not coach_prompt_v4.enabled()
                     and coach_prompt_v3.line_type(verdict.triggers, identity) is None):
                 # Prompt v3: an unidentified speaker's turn (or a trigger with

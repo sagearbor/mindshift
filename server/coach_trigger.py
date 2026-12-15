@@ -37,6 +37,17 @@ reversible without a client release):
                                to the LLM again (the pre-2026-10-29 behaviour).
 ``MINDSHIFT_TRIGGER_HEAT`` / ``_FLOOR`` / ``_QUESTION`` / ``_LIBRARY``
                                each trigger individually, default ON.
+``MINDSHIFT_TRIGGER_LOOSE``    default OFF (""). An ADDITIONAL, language-
+                               agnostic reason to ask the model, meant to be
+                               paired with prompt v4 (which may answer with
+                               silence): ``prosody`` (the turn is >= 3 dB
+                               louder than the session's median so far, or
+                               cuts in on another voice), ``periodic`` (every
+                               30 s while a turn in the last 45 s was
+                               elevated), ``turn`` (every turn end). Each is
+                               subject to ``MINDSHIFT_TRIGGER_LOOSE_GAP_S``
+                               since the last coach call of any kind
+                               (defaults 10 / 30 / 15 s). See loose_evaluate.
 """
 
 from __future__ import annotations
@@ -44,7 +55,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+import statistics
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -279,3 +291,76 @@ def evaluate(
     if _flag("MINDSHIFT_TRIGGER_LIBRARY") and library_hit(text, library):
         found.append("library")
     return TriggerVerdict(triggers=tuple(found), heat=score, evidence=tuple(evidence))
+
+
+# ---------------------------------------------------------------------------
+# loose: language-agnostic reasons to ask the model (default OFF)
+# ---------------------------------------------------------------------------
+
+LOOSE_MODES = ("prosody", "periodic", "turn")
+LOOSE_HISTORY = 200            # loudness values kept per session
+LOOSE_LOUD_DB = 3.0            # dB over the session median that counts as raised
+LOOSE_ELEVATED_WINDOW_S = 45.0  # periodic: how long one elevated turn keeps the coach awake
+_LOOSE_GAP_DEFAULT = {"prosody": 10.0, "periodic": 30.0, "turn": 15.0}
+CUT_IN_S = 0.1                 # same handoff bound as coach_gate.interruption_evidence
+
+
+def loose_mode() -> str:
+    """MINDSHIFT_TRIGGER_LOOSE: "" (off, the default) or one of LOOSE_MODES."""
+    v = os.getenv("MINDSHIFT_TRIGGER_LOOSE", "").strip().lower()
+    return v if v in LOOSE_MODES else ""
+
+
+@dataclass
+class LooseState:
+    """Per-session memory for the loose trigger (session seconds)."""
+
+    loud: list[float] = field(default_factory=list)
+    last_call_s: float | None = None
+    last_elevated_s: float | None = None
+
+    def note_call(self, end_s: float) -> None:
+        """A coach LLM call was made for a turn ending at ``end_s`` (by ANY
+        trigger): the loose trigger's minimum gap counts from here."""
+        self.last_call_s = float(end_s)
+
+
+def is_cut_in(turns: list[tuple[str, float, float]]) -> bool:
+    """The newest turn (last) started before, or within ``CUT_IN_S`` of, the
+    end of the previous turn by a DIFFERENT, labelled voice. Timing only: no
+    words, so it works in any language."""
+    if len(turns) < 2:
+        return False
+    (pspk, _ps, pend), (spk, start, _e) = turns[-2], turns[-1]
+    if not spk or not pspk or spk == pspk or "unknown" in (str(spk).lower(), str(pspk).lower()):
+        return False
+    return float(start) - float(pend) <= CUT_IN_S
+
+
+def loose_evaluate(state: LooseState, *, end_s: float, rms_dbfs: float | None, cut_in: bool) -> bool:
+    """Should this turn go to the coach LLM for a language-agnostic reason?
+
+    Pure apart from ``state`` (loudness history and the last elevated turn).
+    The caller records the call with ``state.note_call`` when ANY trigger
+    sends the turn to the model. Off (the default) = always False and the
+    state is left untouched.
+    """
+    mode = loose_mode()
+    if not mode:
+        return False
+    elevated = bool(cut_in)
+    if rms_dbfs is not None:
+        if len(state.loud) >= 3 and float(rms_dbfs) >= statistics.median(state.loud) + LOOSE_LOUD_DB:
+            elevated = True
+        state.loud.append(float(rms_dbfs))
+        del state.loud[:-LOOSE_HISTORY]
+    if elevated:
+        state.last_elevated_s = float(end_s)
+    gap = _num("MINDSHIFT_TRIGGER_LOOSE_GAP_S", _LOOSE_GAP_DEFAULT[mode])
+    if state.last_call_s is not None and float(end_s) - state.last_call_s < gap:
+        return False
+    if mode == "turn":
+        return True
+    if mode == "prosody":
+        return elevated
+    return state.last_elevated_s is not None and float(end_s) - state.last_elevated_s <= LOOSE_ELEVATED_WINDOW_S
