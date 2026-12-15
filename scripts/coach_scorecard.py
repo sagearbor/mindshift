@@ -218,7 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         spend = round(float(json.loads(ledger.read_text()).get("total_usd") or 0.0), 4)
     command = "python scripts/coach_scorecard.py" + ("" if not argv else " " + " ".join(
         a for a in argv if a not in ("--record", "--write-expected")))
-    card = sc.assemble(rows, model=model, record=args.record, command=command, spend_usd=spend, env=_env(args))
+    card = sc.assemble(rows, model=model, record=args.record, command=command, spend_usd=spend, env=_env(args),
+                       unfrozen=sc.unfrozen_inbox(recordings) if not args.only else None)
     (out / "scorecard.json").write_text(json.dumps(card, indent=1))
     findings = args.findings.read_text() if args.findings and args.findings.exists() else ""
     (out / "scorecard.html").write_text(sc.render_html(card, findings_html=findings, title=args.title))
@@ -235,6 +236,9 @@ def main(argv: list[str] | None = None) -> int:
           f"cap breaks {p['quiet_cap_violations']}")
     for s in card["not_in_pooled"]:
         print(f"[scorecard]   NOT POOLED {s['name']} ({s['status']}): {s['reason']}")
+    if card["unfrozen_inbox"]["count"]:
+        print(f"[scorecard]   NOT REPLAYED: {card['unfrozen_inbox']['count']} inbox recording(s) never frozen as a fixture "
+              f"({card['unfrozen_inbox']['by_prefix']})")
     if spend is not None:
         print(f"[scorecard] ledger spend so far in {ledger}: ${spend:.4f} (estimated at the ledger's Haiku prices)")
     print(f"[scorecard] {out / 'scorecard.html'}\n[scorecard] {out / 'scorecard.json'}")

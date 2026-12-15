@@ -109,6 +109,16 @@ def discover(recordings: Path | None, committed: Path | None = COMMITTED) -> lis
     return out
 
 
+def unfrozen_inbox(recordings: Path | None) -> dict:
+    """Inbox recordings that were never frozen as an offline fixture: the
+    scorecard cannot replay them without network, so it names them."""
+    if not recordings or not (recordings / "inbox").is_dir():
+        return {"count": 0, "by_prefix": {}, "names": []}
+    frozen = {p.name for p in (recordings / "fixtures").iterdir()} if (recordings / "fixtures").is_dir() else set()
+    names = sorted(p.name for p in (recordings / "inbox").iterdir() if p.is_dir() and p.name not in frozen)
+    return {"count": len(names), "by_prefix": dict(Counter(n.split("_")[0] for n in names).most_common()), "names": names}
+
+
 # ---------------------------------------------------------------------------
 # Running one fixture
 # ---------------------------------------------------------------------------
@@ -261,7 +271,10 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
     segs, truth_source = score_mod.truth_segments(bundle)
     if (bundle.get("stt") or {}).get("source") == "scene script":
         truth_source = "scene script"
-    wearer_known = any(s["wearer"] for s in segs)
+    # "The voice that talks most" is a guess, not ground truth (corpora without speaker
+    # labels): who-was-the-wearer numbers then rest on the phone's own call only.
+    wearer_method = (bundle.get("identity") or {}).get("method") or ""
+    wearer_known = any(s["wearer"] for s in segs) and not wearer_method.startswith("fallback")
     if not wearer_known:
         segs_for_who: list[dict] = []
     else:
@@ -370,7 +383,24 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
         why = (f"{off} of {hits + misses} coach prompt(s) had no cached reply for this model: those turns got no line, "
                "so the nudge numbers are a lower bound (re-run with --record to fill the cache)")
 
+    # Phone identity vs ground truth, per turn (only when the wearer is really known).
+    ident = None
+    if wearer_known and turns:
+        verdicts = [(t, score_mod.wearer_truth(segs, float(t["start_time"]), float(t["end_time"]))) for t in turns]
+        wearer_turns = [t for t, w in verdicts if w is True]
+        false_self = [t for t, w in verdicts if w is False and t.get("is_self") is True]
+        ident = {
+            "wearer_turns": len(wearer_turns),
+            "wearer_recognised": sum(1 for t in wearer_turns if t.get("is_self") is True),
+            "false_self": len(false_self),
+            "false_self_at_s": [round(float(t["start_time"]), 1) for t in false_self],
+            "first_recognised_s": next((round(float(t.get("sent_at_audio_s", t["end_time"])), 1)
+                                        for t, w in verdicts if w is True and t.get("is_self") is True), None),
+        }
+
     lanes: dict[str, list] = {}
+    if not wearer_known:
+        segs = [{**s, "wearer": False} for s in segs]
     for s in segs:
         lanes.setdefault(s["label"], []).append([round(s["start"], 2), round(s["end"], 2)])
     wearer_label = next((s["label"] for s in segs if s["wearer"]), None)
@@ -380,6 +410,7 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
         "phone_half_replayed": kind == "recording",
         "duration_s": round(dur, 1), "speed": speed, "mode": (bundle.get("settings") or {}).get("mode"),
         "truth_source": truth_source if segs else None, "wearer_known": wearer_known,
+        "wearer_method": wearer_method or None,
         "counts": {c: counts.get(c, 0) for c in CHANNELS},
         "nudges": len(delivered), "nudges_per_10min": per10(len(delivered)),
         "voiced_per_10min": per10(counts.get("voiced", 0)), "buzz_per_10min": per10(counts.get("buzz", 0)),
@@ -402,6 +433,7 @@ def measure(bundle: dict, *, group: str = "", kind: str = "recording") -> dict:
                      "unknown_turns": sum(1 for t in turns if t.get("speaker") == "Unknown"),
                      "self_turns": sum(1 for t in turns if t.get("is_self") is True)},
         "turns": {"sent": len(turns), "empty_text": len(empty_turns)},
+        "identity": ident,
         "tone": {"phone_labels": dict(tones.most_common()),
                  "frustration_mean": round(sum(frus) / len(frus), 1) if frus else None,
                  "frustration_max": max(frus) if frus else None,
@@ -511,6 +543,12 @@ def pool(rows: list[dict], label: str = "all") -> dict:
         "duplicate_nudges": sum(r["duplicate_nudges"] for r in ok),
         "nudges_on_empty_turns": sum(r["nudges_on_empty_turns"] for r in ok),
         "quiet_cap_violations": sum(r["quiet_cap"]["violations"] for r in ok),
+        "identity": (lambda rs: {
+            "fixtures": len(rs), "wearer_turns": sum(r["identity"]["wearer_turns"] for r in rs),
+            "wearer_recognised": sum(r["identity"]["wearer_recognised"] for r in rs),
+            "false_self": sum(r["identity"]["false_self"] for r in rs),
+            "never_recognised": [r["name"] for r in rs if r["identity"]["wearer_turns"] and not r["identity"]["wearer_recognised"]],
+        })([r for r in ok if r.get("identity")]),
         "llm_calls": sum(r["llm"]["calls"] for r in ok), "llm_errors": sum(r["llm"]["errors"] for r in ok),
         "speaker_count": {"fixtures_with_known": len(spk),
                           "exact": sum(1 for a, b in spk if a == b),
@@ -528,7 +566,7 @@ def git_sha() -> str | None:
 
 
 def assemble(rows: list[dict], *, model: str, record: bool, command: str, spend_usd: float | None = None,
-             env: dict[str, str] | None = None) -> dict:
+             env: dict[str, str] | None = None, unfrozen: dict | None = None) -> dict:
     rows = sorted(rows, key=lambda r: (("committed", "owner", "corpus").index(r["group"])
                                        if r.get("group") in ("committed", "owner", "corpus") else 9, r["name"]))
     groups = sorted({r["group"] for r in rows if r.get("status") == "ok"})
@@ -536,6 +574,7 @@ def assemble(rows: list[dict], *, model: str, record: bool, command: str, spend_
         "schema": SCHEMA, "model": model, "mode": "record (network allowed for LLM cache misses)" if record
         else "offline (no network: cached transcripts + cached LLM replies only)",
         "git": git_sha(), "command": command, "spend_usd": spend_usd, "flag_overrides": dict(env or {}),
+        "unfrozen_inbox": unfrozen or {"count": 0, "by_prefix": {}, "names": []},
         "pooled": pool(rows), "by_group": {g: pool([r for r in rows if r.get("group") == g], g) for g in groups},
         "not_in_pooled": [{"name": r["name"], "group": r.get("group"), "status": r["status"],
                            "reason": r.get("status_reason")} for r in rows if r.get("status") != "ok"],
@@ -735,10 +774,15 @@ def _fixture_block(r: dict) -> str:
     emo = ", ".join(f"{k} {v:.0f}s" for k, v in list(r["tone"]["truth_emotion_seconds"].items())[:5])
     body = [
         f'<p class="sub">{r["group"]} fixture, {r["duration_s"] / 60:.1f} min, mode {r["mode"]}, '
-        f'truth: {_E(str(r["truth_source"] or "none"))}. '
+        f'truth: {_E(str(r["truth_source"] or "none"))}'
+        + ("" if r.get("wearer_known") else " (who the wearer is is NOT known for this recording: "
+           "whose-turn uses the phone's own guess, who-was-talking is unknown)") + ". "
         f'Speakers: phone used {sp["phone_labels"]} voice labels (known: {_fmt(sp["known"])}); '
         f'{sp["unknown_turns"]} of {r["turns"]["sent"]} turns unattributed, {sp["self_turns"]} marked as the wearer. '
-        f'Coach LLM calls: {r["llm"]["calls"]} ({r["llm"]["offline_misses"]} without a cached reply). '
+        + (f'Against the truth: the phone recognised the wearer on {r["identity"]["wearer_recognised"]} of '
+           f'{r["identity"]["wearer_turns"]} wearer turns (first at {_fmt(r["identity"]["first_recognised_s"])} s) and '
+           f'called someone else the wearer {r["identity"]["false_self"]} time(s). ' if r.get("identity") else "")
+        + f'Coach LLM calls: {r["llm"]["calls"]} ({r["llm"]["offline_misses"]} without a cached reply). '
         f'Phone tone labels: {_E(tone)}.' + (f' Annotated emotion: {_E(emo)}.' if emo else "")
         + ("" if r.get("phone_half_replayed", True) else " Server half only: this committed fixture is a frozen phone "
            "turn stream, so phone buzzes are not replayed here.") + "</p>",
@@ -763,6 +807,17 @@ def _fixture_block(r: dict) -> str:
     right = f'{r["counts"]["voiced"]} voiced, {r["counts"]["buzz"]} buzz, {_fmt(r["nudges_per_10min"])}/10 min'
     return (f'<details><summary><span><b>{_E(r["name"])}</b> {" ".join(flags)}</span><span class="r">{right}</span>'
             f'</summary>{"".join(body)}</details>')
+
+
+def _unfrozen_block(u: dict) -> str:
+    if not u.get("count"):
+        return ""
+    kinds = ", ".join(f"{n} {_E(k)}" for k, n in u["by_prefix"].items())
+    return (f'<details><summary><span><b>{u["count"]} inbox recordings were not replayed</b></span><span class="r">not frozen</span>'
+            f'</summary><p class="sub">They sit in the inbox but were never frozen as an offline fixture (audio + cached '
+            f'transcript + phone script in one folder), so they cannot be replayed without network. By name prefix: {kinds}. '
+            f'Freeze one with <code>python scripts/recording_replay.py tmp/recordings/inbox/NAME</code>.</p>'
+            f'<p class="sub">{_E(", ".join(u["names"]))}</p></details>')
 
 
 def render_html(card: dict, *, findings_html: str = "", title: str = "Coach scorecard") -> str:
@@ -828,6 +883,7 @@ head count the phone used the right number of voice labels in {sc["exact"]}, too
 <th>nudges /10 min</th><th>answered wearer</th><th>during wearer speech</th><th>p50 ms</th></tr>{groups}</table></div>
 <h2>Not in the pooled numbers ({len(card["not_in_pooled"])})</h2>
 <div class="card"><ul>{skipped or "<li>Nothing was skipped.</li>"}</ul></div>
+{_unfrozen_block(card.get("unfrozen_inbox") or {})}
 <h2>Each recording</h2>
 <p class="sub">Open one for its timeline (grey bars: who really spoke; lower lane: the phone's turns and its guess at who;
 markers: nudges) and every line the coach produced.</p>

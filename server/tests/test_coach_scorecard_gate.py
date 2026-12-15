@@ -140,7 +140,18 @@ def test_measure_counts_channels_direction_and_timing():
     shown = next(n for n in r["nudge_list"] if n["channel"] == "shown")
     assert shown["addressed"] == "other" and shown["during"] == "other"
     assert r["speakers"]["phone_labels"] == 2 and r["speakers"]["known"] == 2 and r["speakers"]["unknown_turns"] == 1
+    assert r["identity"] == {"wearer_turns": 1, "wearer_recognised": 1, "false_self": 0, "false_self_at_s": [],
+                             "first_recognised_s": 13.5}
     assert r["status"] == "ok"
+
+
+def test_a_guessed_wearer_is_not_treated_as_ground_truth():
+    b = _bundle([(14.5, 0, "nudge", "Soften your tone", True)])
+    b["identity"]["method"] = "fallback-most-talk"
+    r = _measure(b)
+    assert r["wearer_known"] is False and r["identity"] is None
+    voiced = next(n for n in r["nudge_list"] if n["channel"] == "voiced")
+    assert voiced["during"] == "unknown" and voiced["addressed"] == "wearer" and voiced["addressed_basis"] == "phone"
 
 
 def test_measure_flags_leaks_repeats_empty_lines_and_gap_breaks():
@@ -173,3 +184,12 @@ def test_production_env_drops_stray_coach_flags_and_restores_them(monkeypatch):
         assert "MINDSHIFT_SPEAK_GATE" not in os.environ and "MINDSHIFT_TRIGGER_GATE" not in os.environ
         assert os.environ["MINDSHIFT_SPEAK_MIN_GAP_S"] == "45"
     assert os.environ["MINDSHIFT_SPEAK_GATE"] == "0" and "MINDSHIFT_SPEAK_MIN_GAP_S" not in os.environ
+
+
+def test_inbox_recordings_that_were_never_frozen_are_named_not_dropped(tmp_path):
+    for d in ("fixtures/a1", "inbox/a1", "inbox/yt_x", "inbox/yt_y", "inbox/clip30_z"):
+        (tmp_path / d).mkdir(parents=True)
+    u = sc.unfrozen_inbox(tmp_path)
+    assert u["count"] == 3 and u["by_prefix"] == {"yt": 2, "clip30": 1} and "a1" not in u["names"]
+    card = sc.assemble([], model="m", record=False, command="x", unfrozen=u)
+    assert "3 inbox recordings were not replayed" in sc.render_html(card)
