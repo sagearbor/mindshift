@@ -46,6 +46,22 @@ Acceptance from the 2026-11-05 plan (turn recall >= 0.50 at false-self <= 2.5 %)
   pooled voiceprint): 177/203 wearer turns (0.87) but 177/347 precision (0.51) - it merges
   several people into one label. Not the live local-first path.
 
+## Full phone replay (`identity_eval.py`: real segmenter, 5-minute recordings, held-out voiceprints)
+
+Settings frozen on the embedding bench (`sessionAdapt` 0.7 / 3 s / 2 turns / 0.4 / 0.4, `otherMargin` 0.15); one run per split.
+
+| split | rule | wearer turns found | precision | false-self |
+|---|---|---|---|---|
+| DEV, 5 recordings | shipped | 22/46 = 0.478 | 22/39 = 0.564 | 17/194 = 8.8 % |
+| DEV, 5 recordings | relative session match | 30/46 = 0.652 | 30/48 = 0.625 | 18/194 = 9.3 % |
+| held-out, 9 recordings | shipped | 54/140 = 0.386 | 54/63 = 0.857 | 9/197 = 4.6 % |
+| held-out, 9 recordings | relative session match | 54/140 = 0.386 | 54/63 = 0.857 | 9/197 = 4.6 % |
+
+The DEV gain (+8 turns, +1 false) did not carry over: on held-out one turn was gained and one lost
+(bootstrap delta recall -0.014 to +0.032). The shipped baselines reproduce PR #216's DEV row exactly;
+held-out turn recall is 0.386 here and in the stored October run, not the 0.329 written in the
+2026-11-05 note.
+
 ## Not testable on this data
 
 Loudness / near-field cues, first-person and addressed-by-name cues, speaking-time priors and an
