@@ -1,0 +1,159 @@
+{
+ "fixtures": [
+  {
+   "name": "empty_transcript",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "family_real",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "poker6_real",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "scene_couple_escalation",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "scene_family3",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "scene_meeting4",
+   "status": "ok",
+   "counts": {
+    "voiced": 0,
+    "buzz": 0,
+    "shown": 0,
+    "positive": 0
+   },
+   "llm_calls": 0,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": []
+  },
+  {
+   "name": "scripted_triggers",
+   "status": "ok",
+   "counts": {
+    "voiced": 2,
+    "buzz": 0,
+    "shown": 5,
+    "positive": 0
+   },
+   "llm_calls": 7,
+   "label_leaks": 0,
+   "duplicates": 0,
+   "lines": [
+    [
+     "shown",
+     "response",
+     "Ask what part of the meeting felt hardest",
+     "So how did the meeting with your boss go today?",
+     45,
+     "other"
+    ],
+    [
+     "voiced",
+     "response",
+     "Acknowledge their frustration before explaining yourself",
+     "Why didn't you tell him that was impossible?",
+     80,
+     "other"
+    ],
+    [
+     "shown",
+     "nudge",
+     "Soften — own your part, drop blame",
+     "Because you never listen, and honestly this is all your fault anyway.",
+     85,
+     "wearer"
+    ],
+    [
+     "shown",
+     "response",
+     "Pause and let them finish; don't interrupt",
+     "That's not fair. Shut up and let me finish for once.",
+     88,
+     "other"
+    ],
+    [
+     "shown",
+     "response",
+     "Stop, breathe, and let them finish",
+     "What do you want me to do about it right now?",
+     92,
+     "other"
+    ],
+    [
+     "voiced",
+     "response",
+     "Let them answer fully before you respond",
+     "Thank you. Can you tell me what would actually help you tonight?",
+     85,
+     "other"
+    ],
+    [
+     "shown",
+     "nudge",
+     "Stop. Drop the accusation, breathe, soften",
+     "You're a liar and you don't care about any of this.",
+     85,
+     "wearer"
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,85 @@
+{
+ "_note": "Truth for scripted_triggers.json (hand-written script, no audio: the server is streamed silence).",
+ "num_speakers_true": 2,
+ "self_speaker": "Speaker A",
+ "turns": [
+  {
+   "speaker": "Speaker B",
+   "text": "So how did the meeting with your boss go today?",
+   "start_time": 2.0,
+   "end_time": 6.0
+  },
+  {
+   "speaker": "Speaker A",
+   "text": "It was fine, I guess. He moved the deadline again and I said nothing.",
+   "start_time": 8.0,
+   "end_time": 14.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "Why didn't you tell him that was impossible?",
+   "start_time": 16.0,
+   "end_time": 20.0
+  },
+  {
+   "speaker": "Speaker A",
+   "text": "Because you never listen, and honestly this is all your fault anyway.",
+   "start_time": 22.0,
+   "end_time": 27.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "That's not fair. Shut up and let me finish for once.",
+   "start_time": 29.0,
+   "end_time": 33.0
+  },
+  {
+   "speaker": "Speaker A",
+   "text": "Oh really. Here we go again.",
+   "start_time": 35.0,
+   "end_time": 39.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "Yeah.",
+   "start_time": 42.0,
+   "end_time": 43.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "What do you want me to do about it right now?",
+   "start_time": 70.0,
+   "end_time": 75.0
+  },
+  {
+   "speaker": "Speaker A",
+   "text": "I'm sorry. I had a rough day and I took it out on you.",
+   "start_time": 80.0,
+   "end_time": 86.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "Thank you. Can you tell me what would actually help you tonight?",
+   "start_time": 100.0,
+   "end_time": 105.0
+  },
+  {
+   "speaker": "Speaker A",
+   "text": "You're a liar and you don't care about any of this.",
+   "start_time": 130.0,
+   "end_time": 135.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "Okay.",
+   "start_time": 140.0,
+   "end_time": 141.0
+  },
+  {
+   "speaker": "Speaker B",
+   "text": "",
+   "start_time": 144.0,
+   "end_time": 145.0
+  }
+ ]
+}
