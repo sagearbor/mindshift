@@ -3,6 +3,7 @@
  * PCM through the energy VAD (32 ms frames), a fake recognizer, fake LLM
  * providers, fake embedder, and spies on speak / send / haptics.
  */
+import type { OverlapSegmenterLike } from "../src/live/overlapSegmenter";
 import { FastLoop, MAX_EMBED_SECONDS, formatLatencyLog, prosodyHint, type LocalTurn } from "../src/live/fastLoop";
 import { EnergyVad } from "../src/live/vad";
 import { FakeSpeechRecognizer } from "../src/live/stt";
@@ -45,6 +46,8 @@ function harness(opts: {
   /** The overlap probe is off in production (it did not survive validation —
    *  see FastLoopDeps.overlapProbe); its own test turns it on. */
   overlapProbe?: boolean;
+  /** Model backend for the overlap probe (FastLoopDeps.overlapSegmenter, default none). */
+  overlapSegmenter?: OverlapSegmenterLike;
   /** Send turn_local before the local LLM runs (FastLoopDeps.earlyTurnLocal, default off). */
   earlyTurnLocal?: boolean;
   /** Quiet coach (FastLoopDeps.quietCoach, default off). */
@@ -65,6 +68,7 @@ function harness(opts: {
     embedder: opts.embedder ?? null,
     labeler: opts.labeler ?? null,
     overlapProbe: opts.overlapProbe ?? false,
+    overlapSegmenter: opts.overlapSegmenter,
     // The dark acoustic tier (live/instantTier.ts) is off here. These tests
     // run the loop on a REAL clock with a 150 ms STT grace and a 5 ms poll,
     // and an 11 ms burst of arithmetic once per audio second is enough to
@@ -531,6 +535,45 @@ describe("FastLoop", () => {
       expect(h.turns[1].overlap).toBeNull();
       expect(h.nudges).toHaveLength(0); // dark
       await h.loop.stop();
+    });
+
+    it("with an overlapSegmenter, the probe asks the model instead of the embedder (one pass per 2.5 s); still dark, and off without overlapProbe", async () => {
+      const passes: number[] = [];
+      // 5 s turn -> 10 windows -> 2 passes of 5; the newer pass says "two voices".
+      const overlapSegmenter = {
+        tail: async (pcm: Float32Array, windows: number) => {
+          passes.push(windows);
+          const hot = passes.length === 1;
+          return Array.from({ length: windows }, () => ({ overlap: hot ? 0.7 : 0.001, speech: 0.99 }));
+        },
+      };
+      let embeds = 0;
+      const embedder: Embedder = { embed: async () => ((embeds += 1), unitVector(D, 0)) };
+      const h = harness({ embedder, labeler: new SpeakerLabeler([you, mom]), overlapProbe: true, overlapSegmenter });
+      await h.loop.start({ sessionId: "s-osd", mode: "earpiece", empathy: 50 });
+      push(h.loop, toneInt16(5.0, -20));
+      h.rec.emit({ text: "and another thing i have been meaning to say for a while now", isFinal: true });
+      push(h.loop, silenceInt16(0.5));
+      await h.loop.settle();
+      const t0 = h.turns[0];
+      expect(t0.isSelf).toBe(true);
+      expect(passes).toEqual([5, 5]);
+      expect(embeds).toBe(1); // the turn's identity only: no per-window ECAPA passes
+      expect(t0.overlap!.windows).toBe(10);
+      expect(t0.overlap!.mixedSeconds).toBe(2.5);
+      expect(t0.overlap!.longestMixedRunSeconds).toBe(2.5);
+      expect(h.nudges).toHaveLength(0); // dark: a tag, never a nudge
+      await h.loop.stop();
+
+      const off = harness({ embedder, labeler: new SpeakerLabeler([you, mom]), overlapSegmenter });
+      await off.loop.start({ sessionId: "s-osd-off", mode: "earpiece", empathy: 50 });
+      push(off.loop, toneInt16(5.0, -20));
+      off.rec.emit({ text: "and another thing i have been meaning to say for a while now", isFinal: true });
+      push(off.loop, silenceInt16(0.5));
+      await off.loop.settle();
+      expect(off.turns[0].overlap).toBeNull();
+      expect(passes).toEqual([5, 5]); // never called without the flag
+      await off.loop.stop();
     });
   });
 

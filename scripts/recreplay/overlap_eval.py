@@ -5,6 +5,7 @@ once", and does that make the wearer's talk-over moments detectable?
     python scripts/recreplay/overlap_eval.py build --main <MAIN> --out <dir>
     python scripts/recreplay/overlap_eval.py feats --out <dir>            # audio frame features (cached)
     python scripts/recreplay/overlap_eval.py pyannote --out <dir> ...     # optional model scores (cached)
+    python scripts/recreplay/overlap_eval.py pyannote-stride --out <dir>  # the phone probe's cheap read-out
     python scripts/recreplay/overlap_eval.py dev   --out <dir>
     python scripts/recreplay/overlap_eval.py test  --out <dir>            # ONCE, after PREREG.md
 
@@ -178,6 +179,56 @@ def feats(out: Path, only: str | None = None) -> None:
 # pyannote/segmentation-3.0 (MIT), causal use: the trailing 10 s chunk every 0.5 s
 # ---------------------------------------------------------------------------
 
+def pyannote_stride_scores(out: Path, only: str | None, chunk_s: float = 5.0, stride_windows: int = 5) -> None:
+    """The cheap read-out the phone probe uses: one pass per ``stride_windows``
+    windows on the trailing ``chunk_s``, reading ALL of those windows from it
+    (so a window is seen with 0 .. stride-1 windows of right context)."""
+    import glob
+    import os
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+    import torch
+    from pyannote.audio import Model
+
+    path = glob.glob(os.path.expanduser(
+        "~/.cache/huggingface/hub/models--pyannote--segmentation-3.0/snapshots/*/pytorch_model.bin"))
+    if not path:
+        raise SystemExit("pyannote/segmentation-3.0 is not cached locally; not downloading")
+    model = Model.from_pretrained(path[0])
+    model.eval()
+    d = out / f"pya{chunk_s:g}s{stride_windows}"
+    d.mkdir(exist_ok=True)
+    chunk = int(chunk_s * 16000)
+    for r in load_recs(out):
+        if only and not re.search(only, r["name"]):
+            continue
+        p = d / f"{r['name']}.npy"
+        if p.exists():
+            continue
+        x = read_wav(r["audio"])
+        nw = int(r["dur"] // osig.WIN_S)
+        res = np.zeros((nw, 2), dtype=np.float32)
+        for k1 in range(stride_windows, nw + stride_windows, stride_windows):
+            k1 = min(k1, nw)
+            e = int(round(k1 * osig.WIN_S * 16000))
+            seg = x[max(0, e - chunk):e]
+            buf = np.zeros((1, 1, chunk), dtype=np.float32)
+            buf[0, 0, chunk - len(seg):] = seg
+            with torch.no_grad():
+                y = model(torch.from_numpy(buf)).exp().numpy()[0]
+            nf = y.shape[0]
+            per = nf / chunk_s * osig.WIN_S
+            for j in range(stride_windows):
+                k = k1 - 1 - j
+                if k < 0 or (k1 - stride_windows > k):
+                    continue
+                a, b = int(round(nf - (j + 1) * per)), int(round(nf - j * per))
+                res[k, 0] = y[a:b, 4:].sum(axis=1).mean()
+                res[k, 1] = 1.0 - y[a:b, 0].mean()
+        np.save(p, res)
+        print("pya-stride", r["name"], res.shape, flush=True)
+
+
 def pyannote_scores(out: Path, only: str | None, lag_windows: tuple[int, ...] = (0, 1), chunk_s: float = 10.0) -> None:
     import glob
     import os
@@ -348,6 +399,8 @@ def moment_counts(fires: list[float], anchors: list[float], dur: float, pre: flo
 DEV_ITEMS = ("ami_TS3004a", "ami_TS3005a", "chime6_S02_t7170")
 LATENCY_S = {"pyannote seg-3.0 (+0.5 s)": 0.5}     # decision delay of a detector, added to its fire times
 CONTROL = "no detector (every turn)"
+# POST HOC (added after the pre-registered TEST run): the read-out the phone probe implements
+STRIDE = "pyannote seg-3.0, 5 s context, one pass per 2.5 s"
 CHG_SPAN_S = 1.0     # a transcript speaker change marks the windows ending within this long after it
 
 
@@ -368,6 +421,8 @@ def load_all(out: Path) -> dict[str, dict]:
         r["pya"] = np.load(pp)[:nw] if pp.exists() else None
         p5 = out / "pya5" / f"{r['name']}.npy"
         r["pya5"] = np.load(p5)[:nw] if p5.exists() else None
+        p55 = out / "pya5s5" / f"{r['name']}.npy"
+        r["pya5s5"] = np.load(p55)[:nw] if p55.exists() else None
         if r["kind"] == "item":
             r["T"] = osig.transcript_window_features(r["words"], r["dur"])[:nw]
             r["timing"] = timing[r["name"]]
@@ -424,6 +479,8 @@ def detector_scores(recs: dict[str, dict], *, final: bool, cache: Path | None = 
             S.setdefault("pyannote seg-3.0 (+0.5 s)", {})[r["name"]] = np.append(r["pya"][1:, 2], r["pya"][-1:, 0])
         if r.get("pya5") is not None:
             S.setdefault("pyannote seg-3.0, 5 s context", {})[r["name"]] = r["pya5"][:, 0]
+        if r.get("pya5s5") is not None:
+            S.setdefault(STRIDE, {})[r["name"]] = r["pya5s5"][:, 0]
     if cache is not None and cache.exists():
         z = np.load(cache, allow_pickle=True)["scores"].item()
         S.update(z)
@@ -851,7 +908,7 @@ def test(out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["build", "feats", "pyannote", "dev", "test"])
+    ap.add_argument("cmd", choices=["build", "feats", "pyannote", "pyannote-stride", "dev", "test"])
     ap.add_argument("--main", type=Path, default=HERE.parents[2])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default=None)
@@ -863,6 +920,8 @@ def main(argv: list[str] | None = None) -> int:
         feats(a.out, a.only)
     elif a.cmd == "pyannote":
         pyannote_scores(a.out, a.only, chunk_s=a.chunk_s)
+    elif a.cmd == "pyannote-stride":
+        pyannote_stride_scores(a.out, a.only)
     elif a.cmd == "dev":
         dev(a.out)
     elif a.cmd == "test":

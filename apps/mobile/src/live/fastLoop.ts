@@ -71,6 +71,7 @@ import { quietCoachFrom, turnTriggers, type CoachTrigger, type QuietCoachOptions
 export const HEAT_WINDOW_SECONDS = 2;
 export const HEAT_TICK_SECONDS = 1;
 import { OVERLAP_PROBE_MIN_SECONDS, probeOverlapAsync, type OverlapSummary } from "./overlapProbe";
+import { probeOverlapWithSegmenter, type OverlapSegmenterLike } from "./overlapSegmenter";
 import type { TurnLocalEvent } from "./types";
 import { splitSpanBySpeaker, TURN_SPLIT_DEFAULTS, TURN_SPLIT_ENABLED, type TurnSplitConfig } from "./turnSplit";
 
@@ -311,6 +312,21 @@ export interface FastLoopDeps {
    * not only on a call.
    */
   overlapProbe?: boolean;
+  /**
+   * An overlapped-speech MODEL for the overlap probe (live/overlapSegmenter.ts,
+   * pyannote/segmentation-3.0 over ONNX). Default undefined = the probe keeps
+   * its embedding heuristic. Only consulted when `overlapProbe` is on, and
+   * only fills the same Developer-mode `overlap` tag: nothing nudges on it.
+   *
+   * Measured 2026-12-15 on held-out recordings (scripts/recreplay/
+   * overlap_eval.py): "two voices in this half second" F1 0.59 against 0.22
+   * for the best transcript signal, but sustained runs are right 69% of the
+   * time, under the 80% bar set for an interrupting nudge, and the model does
+   * not say who overlapped whom. The model file is not bundled
+   * (scripts/export_overlap_segmenter_onnx.py writes it), so no production
+   * factory passes this yet.
+   */
+  overlapSegmenter?: OverlapSegmenterLike | null;
   /**
    * Mid-turn wearer floor cue (live/floorTick.ts). Default FALSE here; ON in production via live/liveCoachFlags.ts.
    * Once a second while audio flows, the trailing 2 s window is embedded
@@ -1448,8 +1464,11 @@ export class FastLoop {
     // Dark in-person overlap probe: only long self turns, only with a voice
     // model; runs alongside the STT wait + LLM call (awaited just before the
     // turn record), so it never delays coaching.
+    const overlapSegmenter = this.overlapProbe ? (this.deps.overlapSegmenter ?? null) : null;
     const overlapPromise: Promise<OverlapSummary | null> =
-      this.overlapProbe && coachedAsSelf && duration >= OVERLAP_PROBE_MIN_SECONDS && this.deps.embedder && this.deps.labeler
+      overlapSegmenter && coachedAsSelf && duration >= OVERLAP_PROBE_MIN_SECONDS
+        ? probeOverlapWithSegmenter(pcm, SILERO_SAMPLE_RATE, overlapSegmenter).catch(() => null)
+        : this.overlapProbe && coachedAsSelf && duration >= OVERLAP_PROBE_MIN_SECONDS && this.deps.embedder && this.deps.labeler
         ? probeOverlapAsync(
             pcm,
             SILERO_SAMPLE_RATE,
