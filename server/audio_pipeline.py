@@ -42,6 +42,8 @@ from pydantic import ValidationError
 
 import calls
 import coach_gate
+import coach_prompt_v3
+import coach_prompt_v4
 import coach_trigger
 import speak_verifier
 import guest_quota
@@ -1174,6 +1176,10 @@ class SuggestionJob:
     identity: str | None = None
     # Room mode at enqueue time: the turn goes to room_mode, not the coach.
     room: bool = False
+    # Quiet-coach triggers that fired on this turn and their evidence
+    # (coach_trigger.evaluate); only read by prompt v3.
+    triggers: tuple = ()
+    trigger_evidence: dict | None = None
     prev_done: "asyncio.Future[None] | None" = field(default=None, repr=False, compare=False)
     done: "asyncio.Future[None] | None" = field(default=None, repr=False, compare=False)
 
@@ -1301,6 +1307,8 @@ def _turn_prompt(
     tone_context: dict | None = None,
     speaker_name: str | None = None,
     history: dict | None = None,
+    *,
+    guidance: bool = True,
 ) -> str:
     """The user-turn content for both coaching prompts. Byte-identical to the
     pre-Track-3 prompt when there is no tone context, no name and no
@@ -1317,7 +1325,7 @@ def _turn_prompt(
     if block:
         content += "\n\n" + block
     if history is not None:
-        block = _render_history(history)
+        block = _render_history(history, guidance=guidance)
         if block:
             content += "\n\n" + block
     return content
@@ -1543,8 +1551,10 @@ def _rel(now: float, t: float) -> str:
     return f"{max(0, round(now - t))}s"
 
 
-def _render_history(history: dict) -> str:
-    """Deterministic rendering of :func:`_history_for_prompt`'s dict."""
+def _render_history(history: dict, *, guidance: bool = True) -> str:
+    """Deterministic rendering of :func:`_history_for_prompt`'s dict.
+    ``guidance=False`` (prompt v4) leaves out the per-kind guidance line,
+    which speaks of "each suggestion" and belongs to the shipped prompts."""
     turns = list(history.get("turns") or [])
     coach = list(history.get("coach") or [])
     now = history.get("now")
@@ -1577,6 +1587,8 @@ def _render_history(history: dict) -> str:
         floor = float(history.get("wearer_floor_s") or 0)
         if floor >= 1:
             lines.append(f"The wearer has held the floor continuously for {round(floor)}s.")
+    if not guidance:
+        return "\n".join(lines)
     if history.get("self"):
         lines.append(_SELF_GUIDANCE)
     elif history.get("unknown"):
@@ -1764,6 +1776,9 @@ class SessionContext:
     # Speak gate (coach_gate.SpeakGate): session seconds (the answered
     # turn's end) of the last line sent with speak=True; None = none yet.
     last_spoken_t: float | None = None
+    # Loose trigger memory (coach_trigger.LooseState; MINDSHIFT_TRIGGER_LOOSE,
+    # default OFF - untouched unless the flag is set).
+    loose_state: "coach_trigger.LooseState" = field(default_factory=coach_trigger.LooseState)
     # Mid-stream identity (2026-10-07): labels CONFIRMED as someone other
     # than the wearer (phone/server voiceprint verdict, or the user naming
     # the label as another person), the labels with a server voiceprint
@@ -2984,6 +2999,7 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
                     history=job.history, relationship=job.relationship,
                     session_context=job.session_context, library=library_ctx,
                     coach_language=job.coach_language,
+                    triggers=job.triggers, trigger_evidence=job.trigger_evidence,
                 )
             timing.llm_end = ctx.latency.now()
             note_hedge()
@@ -3066,9 +3082,19 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
                 session_context=job.session_context, library=library_ctx,
                 wearer_unknown=identity == WEARER_UNKNOWN,
                 coach_language=job.coach_language,
+                triggers=job.triggers, trigger_evidence=job.trigger_evidence,
+                identity=identity,
             )
         timing.llm_end = ctx.latency.now()
         note_hedge()
+        if not suggestion_texts and (
+            coach_prompt_v4.enabled() or (job.triggers and coach_prompt_v3.enabled())
+        ):
+            # Prompt v3 chose SILENT (or the post-filter dropped the line):
+            # nothing further goes out, like a self turn that needs no nudge.
+            timing.sent = ctx.latency.now()
+            ctx.latency.record(timing, session_id)
+            return
         # Don't-nag gate: a first line that re-issues a recent coaching line
         # is demoted behind the model's first different alternative.
         suggestion_texts = _gate_suggestions(ctx, utterance, suggestion_texts)
@@ -3247,6 +3273,8 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
         # else is never sent to the LLM. Before latest-wins on purpose, like
         # the turn skip: an untriggered turn must not supersede a triggered
         # one still waiting in the queue. Room mode has its own rules.
+        job_triggers: tuple = ()
+        job_evidence: dict | None = None
         if ctx.room is None and coach_trigger.enabled():
             lib = ctx.library
             floor_s = _wearer_floor_s(ctx, utterance, identity)
@@ -3258,10 +3286,39 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
                 phone_triggers=phone_triggers,
                 library=lib.phrases() if lib is not None and hasattr(lib, "phrases") else None,
             )
+            # Loose trigger (MINDSHIFT_TRIGGER_LOOSE, default OFF): loudness
+            # against the session so far, a cut-in, or just a turn end after
+            # a minimum gap - reasons to ASK the model that need no English
+            # word list. Prompt v4 can still answer with silence.
+            loose = False
+            if coach_trigger.loose_mode():
+                prosody = (tone_context or {}).get("prosody") or {}
+                loose = coach_trigger.loose_evaluate(
+                    ctx.loose_state,
+                    end_s=float(utterance.end_time),
+                    rms_dbfs=prosody.get("rms_dbfs") if isinstance(prosody.get("rms_dbfs"), (int, float)) else None,
+                    cut_in=coach_trigger.is_cut_in([
+                        (u.speaker, float(u.start_time), float(u.end_time)) for u in ctx.utterances[-2:]
+                    ]) if ctx.utterances and ctx.utterances[-1] is utterance else False,
+                )
+            if loose:
+                verdict = coach_trigger.TriggerVerdict(
+                    triggers=verdict.triggers + ("loose",), heat=verdict.heat, evidence=verdict.evidence,
+                )
             if not verdict.fires:
                 queue_stats["untriggered"] = queue_stats.get("untriggered", 0) + 1
                 logger.debug("Session %s: turn not coached (no trigger)", session_id)
                 return
+            ctx.loose_state.note_call(float(utterance.end_time))
+            if (coach_prompt_v3.enabled() and not coach_prompt_v4.enabled()
+                    and coach_prompt_v3.line_type(verdict.triggers, identity) is None):
+                # Prompt v3: an unidentified speaker's turn (or a trigger with
+                # no line type for this identity) is never sent to the LLM -
+                # the speak gate would never voice the line anyway.
+                queue_stats["untriggered"] = queue_stats.get("untriggered", 0) + 1
+                logger.debug("Session %s: turn not coached (v3: no line type)", session_id)
+                return
+            job_triggers, job_evidence = verdict.triggers, dict(verdict.evidence)
             queue_stats["triggered"] = queue_stats.get("triggered", 0) + 1
             logger.debug("Session %s: coach trigger %s", session_id, ",".join(verdict.triggers))
 
@@ -3307,6 +3364,8 @@ async def _run_session(websocket: WebSocket, session_id: str) -> None:
             history=history,
             identity=identity,
             room=ctx.room is not None,
+            triggers=job_triggers,
+            trigger_evidence=job_evidence,
             prev_done=previous.done if previous is not None else None,
             done=asyncio.get_running_loop().create_future(),
         )
@@ -4865,6 +4924,9 @@ async def _generate_suggestions(
     session_context: str | None = None,
     library: LibraryContext | None = None,
     coach_language: str | None = None,
+    triggers: tuple = (),
+    trigger_evidence: dict | None = None,
+    identity: str | None = None,
 ) -> tuple[list[str], int]:
     """Call LLMClient.complete(); parse suggestions + moment importance.
 
@@ -4891,6 +4953,25 @@ async def _generate_suggestions(
     from main import empathy_system_prompt, unknown_wearer_prompt
 
     has_library = bool(library is not None and library.text)
+    if coach_prompt_v4.enabled():
+        line, importance = await _generate_v4_line(
+            llm, utterance, identity or ("unknown" if wearer_unknown else "other"),
+            empathy_slider, role, tone_context, speaker_name,
+            history=history, relationship=relationship, session_context=session_context,
+            library=library, coach_language=coach_language, triggers=triggers,
+            trigger_evidence=trigger_evidence,
+        )
+        return ([line] if line else []), importance
+    if coach_prompt_v3.enabled() and triggers:
+        ltype = coach_prompt_v3.line_type(triggers, identity or ("unknown" if wearer_unknown else "other"))
+        if ltype is not None:
+            line, importance = await _generate_v3_line(
+                llm, utterance, ltype, empathy_slider, role, tone_context, speaker_name,
+                history=history, relationship=relationship, session_context=session_context,
+                library=library, coach_language=coach_language, triggers=triggers,
+                trigger_evidence=trigger_evidence, stats=stats,
+            )
+            return ([line] if line else []), importance
     if wearer_unknown:
         # Speaker-neutral cues only -- see main.COACH_UNKNOWN_WEARER_RULES.
         system = unknown_wearer_prompt(
@@ -4944,6 +5025,110 @@ async def _generate_suggestions(
     return suggestions, importance
 
 
+async def _generate_v3_line(
+    llm: LLMClient,
+    utterance: Utterance,
+    ltype: str,
+    empathy_slider: int,
+    role: str | None,
+    tone_context: dict | None,
+    speaker_name: str | None,
+    *,
+    history: dict | None,
+    relationship: str | None,
+    session_context: str | None,
+    library: LibraryContext | None,
+    coach_language: str | None,
+    triggers: tuple,
+    trigger_evidence: dict | None,
+    stats: dict | None = None,
+) -> tuple[str, int]:
+    """Prompt v3 (coach_prompt_v3, MINDSHIFT_COACH_PROMPT_V3): one trigger-
+    conditioned call, one line of one type, SILENT allowed, then the regex
+    post-filter. Returns ``(line, importance)``; ``("", 0)`` is silence.
+    No temperature is passed (the provider default / none on 5.x models)."""
+    system = coach_prompt_v3.system_prompt(
+        ltype, empathy_slider, role, relationship=relationship,
+        session_context=session_context, library=bool(library is not None and library.text),
+    )
+    system = with_language(system, coach_language)
+    user_content = _turn_prompt(utterance, tone_context, speaker_name, history)
+    user_content += "\n\n" + coach_prompt_v3.trigger_block(triggers, trigger_evidence)
+    system, user_content = _with_library(system, user_content, library)
+    raw = await asyncio.to_thread(
+        llm.complete, system=system, user=user_content, max_tokens=SUGGESTION_MAX_TOKENS,
+    )
+    data = await _parse_or_repair(
+        llm, raw, keys='"line" (string), "type" (string), "importance" (integer)',
+        what="v3 line", utterance_text=utterance.text,
+    )
+    line, _ltype, importance = coach_prompt_v3.parse(data)
+    if not line:
+        return "", 0
+    overlapped = coach_prompt_v3.wearer_overlapped(
+        history, float(utterance.start_time), float(utterance.end_time),
+    ) if ltype == "heat" else False
+    line, why = coach_prompt_v3.post_filter(
+        line, ltype, coach_prompt_v3.context_text(utterance.text, history),
+        wearer_overlapped=overlapped,
+    )
+    if not line:
+        logger.debug("v3 line dropped by the post-filter (%s)", why)
+        return "", 0
+    return line, importance
+
+
+async def _generate_v4_line(
+    llm: LLMClient,
+    utterance: Utterance,
+    identity: str,
+    empathy_slider: int,
+    role: str | None,
+    tone_context: dict | None,
+    speaker_name: str | None,
+    *,
+    history: dict | None,
+    relationship: str | None,
+    session_context: str | None,
+    library: LibraryContext | None,
+    coach_language: str | None,
+    triggers: tuple = (),
+    trigger_evidence: dict | None = None,
+) -> tuple[str, int]:
+    """Prompt v4 (coach_prompt_v4, MINDSHIFT_COACH_PROMPT_V4): one prompt for
+    every identity, one line or silence, then the regex post-filter. Returns
+    ``(line, importance)``; ``("", 0)`` is silence. The user turn is the
+    production one without the per-kind guidance line, plus one sentence
+    naming the trigger when there was one."""
+    system = coach_prompt_v4.system_prompt(
+        identity, empathy_slider, role, relationship=relationship,
+        session_context=session_context, library=bool(library is not None and library.text),
+    )
+    system = with_language(system, coach_language)
+    user_content = _turn_prompt(utterance, tone_context, speaker_name, history, guidance=False)
+    note = coach_prompt_v4.trigger_note(triggers, trigger_evidence)
+    if note:
+        user_content += "\n\n" + note
+    system, user_content = _with_library(system, user_content, library)
+    raw = await asyncio.to_thread(
+        llm.complete, system=system, user=user_content, max_tokens=SUGGESTION_MAX_TOKENS,
+    )
+    data = await _parse_or_repair(
+        llm, raw, keys='"line" (string), "importance" (integer)',
+        what="v4 line", utterance_text=utterance.text,
+    )
+    line, importance = coach_prompt_v4.parse(data)
+    if not line:
+        return "", 0
+    line, why = coach_prompt_v4.post_filter(
+        line, coach_prompt_v3.context_text(utterance.text, history),
+    )
+    if not line:
+        logger.debug("v4 line dropped by the post-filter (%s)", why)
+        return "", 0
+    return line, importance
+
+
 async def _generate_nudge(
     llm: LLMClient,
     utterance: Utterance,
@@ -4960,6 +5145,8 @@ async def _generate_nudge(
     session_context: str | None = None,
     library: LibraryContext | None = None,
     coach_language: str | None = None,
+    triggers: tuple = (),
+    trigger_evidence: dict | None = None,
 ) -> tuple[str, int]:
     """Call the LLM for a SELF turn; parse the single delivery nudge + urgency.
 
@@ -4980,6 +5167,23 @@ async def _generate_nudge(
     it never fabricates a nudge.
     """
     from main import self_feedback_prompt
+
+    if coach_prompt_v4.enabled():
+        return await _generate_v4_line(
+            llm, utterance, WEARER_SELF, empathy_slider, role, tone_context, speaker_name,
+            history=history, relationship=relationship, session_context=session_context,
+            library=library, coach_language=coach_language, triggers=triggers,
+            trigger_evidence=trigger_evidence,
+        )
+    if coach_prompt_v3.enabled() and triggers:
+        ltype = coach_prompt_v3.line_type(triggers, WEARER_SELF)
+        if ltype is not None:
+            return await _generate_v3_line(
+                llm, utterance, ltype, empathy_slider, role, tone_context, speaker_name,
+                history=history, relationship=relationship, session_context=session_context,
+                library=library, coach_language=coach_language, triggers=triggers,
+                trigger_evidence=trigger_evidence, stats=stats,
+            )
 
     system = self_feedback_prompt(
         empathy_slider, role, voice_profile, relationship=relationship,

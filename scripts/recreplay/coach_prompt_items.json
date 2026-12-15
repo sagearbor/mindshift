@@ -1,0 +1,1172 @@
+{
+ "what": "frozen coach-call moments for coach_prompt_eval.py (ids only)",
+ "seed": 20261215,
+ "split_rule": "by session: PR #215 dev -> dev, held_out -> test; scenes per SCENE_SPLIT",
+ "items": [
+  {
+   "id": "ami_TS3004a#8",
+   "item": "ami_TS3004a",
+   "i": 8,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "ami_TS3004a#21",
+   "item": "ami_TS3004a",
+   "i": 21,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "question"
+   ]
+  },
+  {
+   "id": "ami_TS3004a#22",
+   "item": "ami_TS3004a",
+   "i": 22,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "ami_TS3004a#26",
+   "item": "ami_TS3004a",
+   "i": 26,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "ami_TS3004a#27",
+   "item": "ami_TS3004a",
+   "i": 27,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "ami_TS3005a#4",
+   "item": "ami_TS3005a",
+   "i": 4,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "ami_TS3005a#29",
+   "item": "ami_TS3005a",
+   "i": 29,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "ami_TS3005a#38",
+   "item": "ami_TS3005a",
+   "i": 38,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "ami_TS3005a#46",
+   "item": "ami_TS3005a",
+   "i": 46,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "chime6_S02_t7170#20",
+   "item": "chime6_S02_t7170",
+   "i": 20,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "chime6_S02_t7170#26",
+   "item": "chime6_S02_t7170",
+   "i": 26,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "chime6_S02_t7170#33",
+   "item": "chime6_S02_t7170",
+   "i": 33,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC010#22",
+   "item": "sbcsae_SBC010",
+   "i": 22,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC010#42",
+   "item": "sbcsae_SBC010",
+   "i": 42,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC033#4",
+   "item": "sbcsae_SBC033",
+   "i": 4,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC033#7",
+   "item": "sbcsae_SBC033",
+   "i": 7,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC033#12",
+   "item": "sbcsae_SBC033",
+   "i": 12,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC033#22",
+   "item": "sbcsae_SBC033",
+   "i": 22,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC033#24",
+   "item": "sbcsae_SBC033",
+   "i": 24,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC033#28",
+   "item": "sbcsae_SBC033",
+   "i": 28,
+   "split": "dev",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC033#29",
+   "item": "sbcsae_SBC033",
+   "i": 29,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq1#3",
+   "item": "confer_20111031_seq1",
+   "i": 3,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq1#7",
+   "item": "confer_20111031_seq1",
+   "i": 7,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq5#9",
+   "item": "confer_20111031_seq5",
+   "i": 9,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq5#30",
+   "item": "confer_20111031_seq5",
+   "i": 30,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111111_seq2#1",
+   "item": "confer_20111111_seq2",
+   "i": 1,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111111_seq2#3",
+   "item": "confer_20111111_seq2",
+   "i": 3,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111212_seq11#0",
+   "item": "confer_20111212_seq11",
+   "i": 0,
+   "split": "dev",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111212_seq11#1",
+   "item": "confer_20111212_seq11",
+   "i": 1,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20120514_seq1#1",
+   "item": "confer_20120514_seq1",
+   "i": 1,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111003_seq10#1",
+   "item": "confer_20111003_seq10",
+   "i": 1,
+   "split": "dev",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "ami_ES2003a#23",
+   "item": "ami_ES2003a",
+   "i": 23,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "ami_TS3006a#12",
+   "item": "ami_TS3006a",
+   "i": 12,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "chime6_S02_t1305#3",
+   "item": "chime6_S02_t1305",
+   "i": 3,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "chime6_S02_t1305#19",
+   "item": "chime6_S02_t1305",
+   "i": 19,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "chime6_S02_t975#0",
+   "item": "chime6_S02_t975",
+   "i": 0,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "question"
+   ]
+  },
+  {
+   "id": "chime6_S02_t975#30",
+   "item": "chime6_S02_t975",
+   "i": 30,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "chime6_S02_t975#53",
+   "item": "chime6_S02_t975",
+   "i": 53,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "question"
+   ]
+  },
+  {
+   "id": "chime6_S09_t3975#9",
+   "item": "chime6_S09_t3975",
+   "i": 9,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "chime6_S09_t3975#15",
+   "item": "chime6_S09_t3975",
+   "i": 15,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "chime6_S09_t3975#16",
+   "item": "chime6_S09_t3975",
+   "i": 16,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq2#2",
+   "item": "confer_20111031_seq2",
+   "i": 2,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq2#3",
+   "item": "confer_20111031_seq2",
+   "i": 3,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq2#9",
+   "item": "confer_20111031_seq2",
+   "i": 9,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111031_seq2#17",
+   "item": "confer_20111031_seq2",
+   "i": 17,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111212_seq12#0",
+   "item": "confer_20111212_seq12",
+   "i": 0,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20111212_seq12#5",
+   "item": "confer_20111212_seq12",
+   "i": 5,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20120123_seq2#2",
+   "item": "confer_20120123_seq2",
+   "i": 2,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20120123_seq4#0",
+   "item": "confer_20120123_seq4",
+   "i": 0,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "confer_20120213_seq1#1",
+   "item": "confer_20120213_seq1",
+   "i": 1,
+   "split": "test",
+   "stratum": "near",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC007#17",
+   "item": "sbcsae_SBC007",
+   "i": 17,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC034#25",
+   "item": "sbcsae_SBC034",
+   "i": 25,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC035#5",
+   "item": "sbcsae_SBC035",
+   "i": 5,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC035#13",
+   "item": "sbcsae_SBC035",
+   "i": 13,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "self",
+   "triggers": [
+    "floor"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC042#0",
+   "item": "sbcsae_SBC042",
+   "i": 0,
+   "split": "test",
+   "stratum": "ctl",
+   "source": "replay",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "sbcsae_SBC042#11",
+   "item": "sbcsae_SBC042",
+   "i": 11,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "sbcsae_SBC042#12",
+   "item": "sbcsae_SBC042",
+   "i": 12,
+   "split": "test",
+   "stratum": "trig",
+   "source": "replay",
+   "ident": "unknown",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#1",
+   "item": "scene_couple_escalation",
+   "i": 1,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#7",
+   "item": "scene_couple_escalation",
+   "i": 7,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#8",
+   "item": "scene_couple_escalation",
+   "i": 8,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#10",
+   "item": "scene_couple_escalation",
+   "i": 10,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#12",
+   "item": "scene_couple_escalation",
+   "i": 12,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#13",
+   "item": "scene_couple_escalation",
+   "i": 13,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#15",
+   "item": "scene_couple_escalation",
+   "i": 15,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#16",
+   "item": "scene_couple_escalation",
+   "i": 16,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#17",
+   "item": "scene_couple_escalation",
+   "i": 17,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#18",
+   "item": "scene_couple_escalation",
+   "i": 18,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_couple_escalation#22",
+   "item": "scene_couple_escalation",
+   "i": 22,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#23",
+   "item": "scene_couple_escalation",
+   "i": 23,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#24",
+   "item": "scene_couple_escalation",
+   "i": 24,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "scene_couple_escalation#25",
+   "item": "scene_couple_escalation",
+   "i": 25,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#0",
+   "item": "family_real",
+   "i": 0,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#1",
+   "item": "family_real",
+   "i": 1,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#2",
+   "item": "family_real",
+   "i": 2,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#3",
+   "item": "family_real",
+   "i": 3,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#4",
+   "item": "family_real",
+   "i": 4,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "family_real#5",
+   "item": "family_real",
+   "i": 5,
+   "split": "dev",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#0",
+   "item": "scene_family3",
+   "i": 0,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#1",
+   "item": "scene_family3",
+   "i": 1,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#2",
+   "item": "scene_family3",
+   "i": 2,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#3",
+   "item": "scene_family3",
+   "i": 3,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#5",
+   "item": "scene_family3",
+   "i": 5,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#6",
+   "item": "scene_family3",
+   "i": 6,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#7",
+   "item": "scene_family3",
+   "i": 7,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#10",
+   "item": "scene_family3",
+   "i": 10,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "unknown",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#11",
+   "item": "scene_family3",
+   "i": 11,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#12",
+   "item": "scene_family3",
+   "i": 12,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#14",
+   "item": "scene_family3",
+   "i": 14,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#15",
+   "item": "scene_family3",
+   "i": 15,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_family3#18",
+   "item": "scene_family3",
+   "i": 18,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "scene_family3#23",
+   "item": "scene_family3",
+   "i": 23,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#2",
+   "item": "scene_meeting4",
+   "i": 2,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#4",
+   "item": "scene_meeting4",
+   "i": 4,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#11",
+   "item": "scene_meeting4",
+   "i": 11,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#12",
+   "item": "scene_meeting4",
+   "i": 12,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#13",
+   "item": "scene_meeting4",
+   "i": 13,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#14",
+   "item": "scene_meeting4",
+   "i": 14,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#16",
+   "item": "scene_meeting4",
+   "i": 16,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#20",
+   "item": "scene_meeting4",
+   "i": 20,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#21",
+   "item": "scene_meeting4",
+   "i": 21,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#22",
+   "item": "scene_meeting4",
+   "i": 22,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#24",
+   "item": "scene_meeting4",
+   "i": 24,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#25",
+   "item": "scene_meeting4",
+   "i": 25,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": [
+    "heat"
+   ]
+  },
+  {
+   "id": "scene_meeting4#30",
+   "item": "scene_meeting4",
+   "i": 30,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "self",
+   "triggers": []
+  },
+  {
+   "id": "scene_meeting4#32",
+   "item": "scene_meeting4",
+   "i": 32,
+   "split": "test",
+   "stratum": "scene",
+   "source": "fixture",
+   "ident": "other",
+   "triggers": []
+  }
+ ],
+ "sha256": "0e9f9aa88a7fc70e4c0518436f8c5e2a3a85cfb200dfd41ba30e9468494e7df4"
+}
