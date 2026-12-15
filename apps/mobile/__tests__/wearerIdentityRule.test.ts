@@ -123,3 +123,48 @@ describe("windowVote.vetoOtherFrac (overlap exclusion)", () => {
     expect(l.label(at(0.8), 8, [w(0.8), w(0.7), w(0.75), w(0.8)]).isSelf).toBe(true);
   });
 });
+
+describe("sessionAdapt.otherMargin (relative session match, 2026-12-15)", () => {
+  // The wearer as THIS room renders them (0.72 vs the print) builds the
+  // session print. Another voice in the same room sits close to that session
+  // print too (the room colours everyone), so "close to the session print"
+  // alone is not evidence: it must also be CLOSER to it than to any other
+  // voice heard this session.
+  const inRoom = vectorAtCosine(D, 0.72, 0, 1);
+  const otherVoice = vectorAtCosine(D, 0.3, 0, 1); // 0.88 to the session print, 0.30 to the enrolled one
+  const ambiguous = vectorAtCosine(D, 0.45, 0, 1); // 0.94 to the session print, 0.99 to the other voice
+  const base = { minScore: 0.7, minSeconds: 2, minTurns: 1, matchThreshold: 0.65, printFloor: 0.4 };
+
+  it("without the margin (older rule) the ambiguous turn is called the wearer", () => {
+    const l = new SpeakerLabeler([person], { sessionAdapt: base });
+    l.label(inRoom, 3);
+    expect(l.label(otherVoice, 3)).toMatchObject({ isSelf: false, speaker: "Speaker A" });
+    expect(l.label(ambiguous, 3)).toMatchObject({ isSelf: true, basis: "session" });
+  });
+
+  it("with the margin, a turn nearer another session voice is not the wearer and joins that voice", () => {
+    const l = new SpeakerLabeler([person], { sessionAdapt: { ...base, otherMargin: 0.15 } });
+    l.label(inRoom, 3);
+    l.label(otherVoice, 3);
+    expect(l.label(ambiguous, 3)).toMatchObject({ isSelf: false, speaker: "Speaker A" });
+  });
+
+  it("with the margin, a turn that beats every other voice by the margin is still a session match", () => {
+    const l = new SpeakerLabeler([person], { sessionAdapt: { ...base, otherMargin: 0.15 } });
+    l.label(inRoom, 3);
+    l.label(vectorAtCosine(D, 0.1, 0, 5), 3); // a clearly different voice
+    expect(l.label(ambiguous, 3)).toMatchObject({ isSelf: true, basis: "session" });
+  });
+
+  it("with no other voice heard yet there is nothing to beat: the session match stands", () => {
+    const l = new SpeakerLabeler([person], { sessionAdapt: { ...base, otherMargin: 0.15 } });
+    l.label(inRoom, 3);
+    expect(l.label(ambiguous, 3)).toMatchObject({ isSelf: true, basis: "session" });
+  });
+
+  it("is OFF by default: no sessionAdapt, no session match", () => {
+    const l = new SpeakerLabeler([person]);
+    l.label(inRoom, 3);
+    expect(l.label(ambiguous, 3).isSelf).toBe(false);
+  });
+});

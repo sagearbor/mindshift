@@ -446,6 +446,16 @@ export interface SpeakerLabelerOptions {
     minTurns: number;
     matchThreshold: number;
     printFloor: number;
+    /**
+     * Relative session match (2026-12-15, OFF unless set): the turn must also
+     * be closer to the session print than to ANY other voice cluster heard this
+     * session, by at least this cosine margin. A room colours every voice, so
+     * "close to the session print" alone also admits other people; with no
+     * other cluster yet there is nothing to beat and the match stands.
+     * Measured (docs/research/2026-12-15-wearer-identity-cluster-rules.md):
+     * not a win on the corpus bench, kept as an opt-in for real-phone replays.
+     */
+    otherMargin?: number;
   } | null;
   /** After `after` enrolled-print matches of the owner this session, the
    *  owner's bar against the enrolled print relaxes to `threshold` (basis
@@ -808,7 +818,7 @@ export class SpeakerLabeler {
     const a = this.sessionAdapt;
     if (score === null && a && this.sessionSelf && this.sessionSelfCount >= a.minTurns && selfScore >= a.printFloor) {
       const s = cosine(embedding, this.sessionSelf);
-      if (s >= a.matchThreshold) score = s;
+      if (s >= a.matchThreshold && this.beatsOtherVoices(embedding, s, a.otherMargin)) score = s;
     }
     if (score === null) return null;
     return {
@@ -820,6 +830,20 @@ export class SpeakerLabeler {
       basis: "session",
       selfScore,
     };
+  }
+
+  /** sessionAdapt.otherMargin: `score` (vs the session print) must beat the
+   *  best cosine to any cluster not identified as the owner by `margin`. */
+  private beatsOtherVoices(embedding: ArrayLike<number>, score: number, margin: number | undefined): boolean {
+    if (margin === undefined) return true;
+    let otherMax: number | null = null;
+    this.centroids.forEach((c, idx) => {
+      const id = this.identities.get(idx)?.personId;
+      if (id !== undefined && this.personById(id)?.isSelf) return;
+      const s = cosine(embedding, c);
+      otherMax = otherMax === null ? s : Math.max(otherMax, s);
+    });
+    return otherMax === null || score - otherMax >= margin;
   }
 
   private labelUnmatched(embedding: ArrayLike<number>, seconds: number | undefined, selfScore: number | null): SpeakerVerdict {
