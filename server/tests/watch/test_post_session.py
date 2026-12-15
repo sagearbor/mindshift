@@ -43,6 +43,7 @@ from fastapi.testclient import TestClient
 
 from audio_pipeline import TranscriberUnavailable, TranscriptSegment
 from watch.config import Settings
+from watch import post_session
 from watch.models import LiveSession, Participant
 from watch.post_session import (
     NullTranscriptionService,
@@ -86,6 +87,46 @@ class FakeLLM:
         if self._error is not None:
             raise self._error
         return self._summary
+
+
+class RecordingLLM:
+    """Records every argument the summary call passes."""
+
+    def __init__(self):
+        self.calls: list[tuple[tuple, dict]] = []
+
+    def complete(self, *args, **kwargs) -> str:
+        self.calls.append((args, kwargs))
+        return "summary"
+
+
+class TestSummaryRequestFlags:
+    def _run(self):
+        async def run():
+            store = await _store_with(_live_session())
+            llm = RecordingLLM()
+            await analyze_live_session("ls1", store, FakeTranscriber(segments=TWO_SEGMENTS), llm)
+            return llm.calls[0]
+        return asyncio.run(run())
+
+    def test_defaults_send_the_original_request(self, monkeypatch):
+        monkeypatch.delenv("MINDSHIFT_LLM_THINKING_PATHS", raising=False)
+        monkeypatch.delenv("MINDSHIFT_WATCH_SUMMARY_LENGTH_HINT", raising=False)
+        args, kwargs = self._run()
+        assert args[0] == post_session.SUMMARY_SYSTEM_PROMPT
+        assert kwargs == {}
+
+    def test_thinking_paths_flag_opts_the_summary_in(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", "watch_summary")
+        _, kwargs = self._run()
+        assert kwargs == {"thinking": "adaptive"}
+
+    def test_length_hint_flag_appends_the_length_instruction(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_WATCH_SUMMARY_LENGTH_HINT", "1")
+        args, _ = self._run()
+        assert args[0] == post_session.SUMMARY_SYSTEM_PROMPT + post_session.SUMMARY_LENGTH_HINT
+        assert post_session.SUMMARY_LENGTH_HINT.strip()
+        assert post_session.summary_system_prompt() == args[0]
 
 
 class TestNullAndWhisperServices:

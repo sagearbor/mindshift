@@ -374,6 +374,40 @@ def _haiku5_thinking_headroom() -> int:
         return 0
 
 
+# Per-call thinking. MINDSHIFT_LLM_THINKING is one switch for every call, and
+# adaptive thinking is too slow for the live coach (first token 1.4-2.0 s),
+# so `complete(..., thinking="adaptive")` lets ONE call opt in while the rest
+# stay thinking-off. The call's `max_tokens` then gets thinking headroom
+# automatically: MINDSHIFT_LLM_THINKING_HEADROOM when set, otherwise
+# HAIKU5_PER_CALL_THINKING_HEADROOM (without room on top, thinking spends the
+# answer's cap and the reply comes back empty or cut).
+#
+# MINDSHIFT_LLM_THINKING_PATHS (default unset = no path opts in) is the
+# deployment switch: a comma-separated list of BATCH path names whose call
+# sites pass `**thinking_kwargs("<name>")`. Live paths are not in
+# THINKING_BATCH_PATHS, so the flag cannot turn thinking on for them.
+THINKING_MODES = ("adaptive", "disabled")
+HAIKU5_PER_CALL_THINKING_HEADROOM = 1024
+THINKING_BATCH_PATHS = frozenset({
+    "score", "analyze", "counterfactual", "insights", "reflect", "watch_summary",
+})
+
+
+def thinking_paths() -> frozenset[str]:
+    """The batch paths MINDSHIFT_LLM_THINKING_PATHS opts in (read per call)."""
+    raw = os.getenv("MINDSHIFT_LLM_THINKING_PATHS") or ""
+    return frozenset(p.strip().lower() for p in raw.split(",")) & THINKING_BATCH_PATHS
+
+
+def thinking_kwargs(path: str) -> dict:
+    """``{"thinking": "adaptive"}`` when ``path`` is opted in, else ``{}``.
+
+    Spread into the call (``llm.complete(..., **thinking_kwargs("score"))``)
+    so that with the flag off the call is exactly what it was before: no
+    new argument reaches the client or a test double."""
+    return {"thinking": "adaptive"} if path in thinking_paths() else {}
+
+
 # A cache-marked PREFIX (the coach library's full-mode block) is sent as its
 # own block only when it is big enough to be worth caching. Models have a
 # minimum cacheable length (Haiku 4.5: 4096 tokens; Sonnet 5: 1024; Opus 5:
@@ -670,8 +704,14 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: int = 512,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> str:
         """Send a prompt and return plain text. Provider is auto-detected.
+
+        ``thinking`` ("adaptive" | "disabled" | None) overrides the global
+        MINDSHIFT_LLM_THINKING default for this one call on models with
+        adaptive thinking (Haiku 5.x); "adaptive" also adds thinking headroom
+        to ``max_tokens``. Other models and providers ignore it.
 
         ``response_schema`` (optional JSON schema) asks the provider to
         constrain the output to that shape — Anthropic structured outputs
@@ -682,7 +722,7 @@ class LLMClient:
 
         if self._provider == "anthropic":
             return self._complete_anthropic(
-                system, user, temp, max_tokens, response_schema,
+                system, user, temp, max_tokens, response_schema, thinking,
             )
         if self._provider == "openai":
             if self.uses_responses_api(self.model):
@@ -702,8 +742,12 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: int = 512,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> Iterator[str]:
         """Yield the completion as text deltas as they arrive (blocking iterator).
+
+        ``thinking``: per-call override, see :meth:`complete`. (With thinking
+        on, the first text delta arrives only after the model has thought.)
 
         Anthropic: genuine token streaming through the SDK's ``messages.stream``
         helper, so a caller can act on the first complete sentence of a
@@ -729,7 +773,7 @@ class LLMClient:
         temp = self._resolve_temperature(temperature)
         if self._provider == "anthropic":
             return self._stream_anthropic(
-                system, user, temp, max_tokens, response_schema,
+                system, user, temp, max_tokens, response_schema, thinking,
             )
 
         def _one_chunk() -> Iterator[str]:
@@ -746,6 +790,7 @@ class LLMClient:
         temp: float | None,
         max_tokens: int,
         response_schema: dict | None,
+        thinking: str | None = None,
     ) -> dict:
         """The shared request shape for ``messages.create`` / ``.stream``.
 
@@ -754,12 +799,20 @@ class LLMClient:
         boundary (see :func:`anthropic_system_blocks`).
         """
         haiku5 = bool(_ANTHROPIC_HAIKU5_RE.match(self.model))
-        thinking_off = haiku5 and (
-            os.getenv("MINDSHIFT_LLM_THINKING") or "disabled"
-        ).strip().lower() != "adaptive"
+        if thinking is not None and thinking not in THINKING_MODES:
+            raise ValueError(f"thinking must be one of {THINKING_MODES} or None, got {thinking!r}")
+        per_call = thinking if haiku5 else None
+        if per_call is not None:
+            thinking_off = per_call == "disabled"
+        else:
+            thinking_off = haiku5 and (
+                os.getenv("MINDSHIFT_LLM_THINKING") or "disabled"
+            ).strip().lower() != "adaptive"
         if haiku5:
             max_tokens = math.ceil(max_tokens * HAIKU5_MAX_TOKENS_SCALE)
-            if not thinking_off:
+            if per_call == "adaptive":
+                max_tokens += _haiku5_thinking_headroom() or HAIKU5_PER_CALL_THINKING_HEADROOM
+            elif not thinking_off:
                 max_tokens += _haiku5_thinking_headroom()
         kwargs: dict = dict(
             model=self.model,
@@ -769,6 +822,8 @@ class LLMClient:
         )
         if thinking_off:
             kwargs["thinking"] = {"type": "disabled"}
+        elif per_call == "adaptive":
+            kwargs["thinking"] = {"type": "adaptive"}
         if temp is not None:
             kwargs["temperature"] = temp
         if response_schema is not None:
@@ -787,8 +842,9 @@ class LLMClient:
         temp: float | None,
         max_tokens: int,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> HedgedStream:
-        kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema)
+        kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema, thinking)
         # Each attempt runs `with messages.stream(**kwargs)` on its own thread
         # (HedgedStream._run): the context manager closes the SSE connection
         # on every exit — drained, cancelled as the hedge's loser, or when the
@@ -811,8 +867,9 @@ class LLMClient:
         temp: float | None,
         max_tokens: int,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> str:
-        kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema)
+        kwargs = self._anthropic_kwargs(system, user, temp, max_tokens, response_schema, thinking)
         message = self._client.messages.create(**kwargs)
         self._record_usage(getattr(message, "usage", None))
         self._note_stop_reason(getattr(message, "stop_reason", None), kwargs["max_tokens"])

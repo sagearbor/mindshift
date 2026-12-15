@@ -41,3 +41,28 @@ def test_auc_and_wilson():
     assert ev.auc([True, True, False, False], [0.9, 0.4, 0.4, 0.1]) == pytest.approx(0.875)
     lo, hi = ev.wilson(9, 10)
     assert 0.55 < lo < 0.62 and 0.97 < hi <= 1.0
+
+
+class _RecordingLLM:
+    last_usage = None
+    last_stop_reason = None
+
+    def __init__(self):
+        self.calls = []
+
+    def complete(self, **kwargs):
+        self.calls.append(kwargs)
+        return "ok"
+
+
+def test_run_one_opts_listed_paths_into_per_call_thinking(monkeypatch):
+    llm = _RecordingLLM()
+    monkeypatch.setattr(ev, "_client", lambda model: llm)
+    item = {"path": "counterfactual", "id": "x", "system": "s", "user": "u", "temperature": 0.7,
+            "max_tokens": 100, "stream": False}
+    ev.run_one(item, "claude-haiku-5-5")
+    assert "thinking" not in llm.calls[-1]
+    ev.run_one(item, "claude-haiku-5-5", thinking_paths={"counterfactual"})
+    assert llm.calls[-1]["thinking"] == "adaptive"
+    ev.run_one({**item, "path": "insights"}, "claude-haiku-5-5", thinking_paths={"counterfactual"})
+    assert "thinking" not in llm.calls[-1]

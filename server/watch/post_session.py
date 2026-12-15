@@ -39,6 +39,7 @@ are frozen (Kotlin mirrors them), so this is never a new vector.
 from __future__ import annotations
 
 import asyncio
+import os
 import base64
 import logging
 from collections import Counter
@@ -95,6 +96,24 @@ SUMMARY_SYSTEM_PROMPT = (
     "sentences), neutral, and specific to what was actually said. Do not "
     "give relationship advice or diagnose anyone."
 )
+
+# Haiku 5.5 writes about twice as much as Haiku 4.5 for the same prompt
+# ("2-4 sentences" is read loosely). MINDSHIFT_WATCH_SUMMARY_LENGTH_HINT=1
+# (default off) appends an explicit length line. Wording picked on 13 DEV
+# conversations (Haiku 5.5: 74 -> 57 words on average; Haiku 4.5 writes 55),
+# then judged on held-out ones: tmp/overnight-20261215/haiku55-followups.
+SUMMARY_LENGTH_HINT = (
+    " Write at most 3 sentences and no more than 60 words in total. End when "
+    "the summary ends: no reflection prompts, questions or suggestions."
+)
+
+
+def summary_system_prompt() -> str:
+    """The summary system prompt, with the length line when the flag is on."""
+    on = os.environ.get("MINDSHIFT_WATCH_SUMMARY_LENGTH_HINT", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+    return SUMMARY_SYSTEM_PROMPT + SUMMARY_LENGTH_HINT if on else SUMMARY_SYSTEM_PROMPT
 
 
 class LiveSessionNotFound(LookupError):
@@ -422,8 +441,11 @@ async def analyze_live_session(
             with usage_meter.attribute(
                 getattr(session, "account_id", None), usage_meter.SITE_WATCH_SUMMARY,
             ):
+                from llm_client import thinking_kwargs
+
                 summary = await asyncio.to_thread(
-                    llm.complete, SUMMARY_SYSTEM_PROMPT, transcript_text,
+                    llm.complete, summary_system_prompt(), transcript_text,
+                    **thinking_kwargs("watch_summary"),
                 )
         except Exception:  # noqa: BLE001 — a down/misconfigured LLM must never
             # crash analysis; the transcript itself is still real and kept.

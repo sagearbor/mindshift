@@ -370,6 +370,41 @@ async def test_score_wrap_flag_marks_the_text_as_material(client, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_score_sends_no_thinking_argument_by_default(client, monkeypatch):
+    monkeypatch.delenv("MINDSHIFT_LLM_THINKING_PATHS", raising=False)
+    with patch("main.get_llm_client") as mock_get:
+        mock_client = MagicMock()
+        mock_client.complete.return_value = MOCK_SCORE_JSON
+        mock_get.return_value = mock_client
+        resp = await client.post("/score", json={"text": "Okay, let's start."})
+    assert resp.status_code == 200
+    assert "thinking" not in mock_client.complete.call_args.kwargs
+
+
+@pytest.mark.anyio
+async def test_thinking_paths_flag_opts_batch_endpoints_in_one_by_one(client, monkeypatch):
+    """MINDSHIFT_LLM_THINKING_PATHS=score turns adaptive thinking on for
+    /score only; the export insights call (not listed) stays as it was."""
+    monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", "score")
+    create_resp = await client.post("/session", json={"turns": SAMPLE_TURNS, "metadata": {}})
+    sid = create_resp.json()["id"]
+    with patch("main.get_llm_client") as mock_get:
+        mock_client = MagicMock()
+        mock_client.complete.return_value = MOCK_SCORE_JSON
+        mock_get.return_value = mock_client
+        resp = await client.post("/score", json={"text": "Okay, let's start."})
+        assert resp.status_code == 200
+        assert mock_client.complete.call_args.kwargs["thinking"] == "adaptive"
+        mock_client.complete.return_value = MOCK_INSIGHTS
+        resp = await client.get(f"/session/{sid}/export")
+        assert resp.status_code == 200
+        assert "thinking" not in mock_client.complete.call_args.kwargs
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", "score,insights")
+        resp = await client.get(f"/session/{sid}/export")
+        assert mock_client.complete.call_args.kwargs["thinking"] == "adaptive"
+
+
+@pytest.mark.anyio
 async def test_score_success(client):
     with patch("main.get_llm_client") as mock_get:
         mock_client = MagicMock()
@@ -764,6 +799,33 @@ async def test_export_text_structure(client):
 
     # LLM was called once for insights
     mock_client.complete.assert_called_once()
+
+
+@pytest.mark.anyio
+async def test_export_insights_cap_leaves_room_for_the_longest_measured_reply(client):
+    """The insights paragraph was cut off at the old cap of 300: on Haiku 5.5
+    (cap x1.3 = 390 tokens) 2 of 39 held-out sessions hit it, and the longest
+    reply in 91 uncut replies (39 + 52 sessions) was 441 tokens (2026-12-15
+    replay). The cap must clear that with at least 50% to spare, and the
+    endpoint must send it."""
+    import math
+
+    import llm_client
+    import main
+
+    longest_measured_haiku5_tokens = 441
+    sent_on_haiku5 = math.ceil(main.EXPORT_INSIGHTS_MAX_TOKENS * llm_client.HAIKU5_MAX_TOKENS_SCALE)
+    assert sent_on_haiku5 >= 1.5 * longest_measured_haiku5_tokens
+
+    create_resp = await client.post("/session", json={"turns": SAMPLE_TURNS, "metadata": {}})
+    sid = create_resp.json()["id"]
+    with patch("main.get_llm_client") as mock_get:
+        mock_client = MagicMock()
+        mock_client.complete.return_value = MOCK_INSIGHTS
+        mock_get.return_value = mock_client
+        resp = await client.get(f"/session/{sid}/export")
+    assert resp.status_code == 200
+    assert mock_client.complete.call_args.kwargs["max_tokens"] == main.EXPORT_INSIGHTS_MAX_TOKENS
 
 
 @pytest.mark.anyio

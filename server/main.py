@@ -81,7 +81,7 @@ from auth import (
     resolve_email_by_uid,
     resolve_uid_by_email,
 )
-from llm_client import DEFAULT_MODEL, LLMClient
+from llm_client import DEFAULT_MODEL, LLMClient, thinking_kwargs
 from models.relationship import (
     EdgeOut,
     Participant,
@@ -1729,6 +1729,16 @@ def unknown_wearer_prompt(
 # LLM helpers
 # ---------------------------------------------------------------------------
 
+# Output cap for the session-export insights paragraph (GET
+# /session/{id}/export). It was 300, which cut Haiku 5.5 off mid-sentence:
+# the client sends 300 x 1.3 = 390 tokens there, 2 of 39 held-out sessions
+# hit it, and the longest of 91 uncut replies was 441 tokens (Haiku 4.5:
+# 274). 600 sends 780 on Haiku 5.5; replayed on 52 sessions, none was cut.
+# A cap costs nothing unless it is reached. Measured in
+# tmp/overnight-20261215/haiku55-followups.
+EXPORT_INSIGHTS_MAX_TOKENS = 600
+
+
 def get_llm_client() -> LLMClient:
     return app.state.llm_client
 
@@ -2220,6 +2230,7 @@ async def score(
     # to_thread: keep the blocking SDK call off the event loop (see /respond).
     raw = await asyncio.to_thread(
         llm.complete, system=system, user=user_content, max_tokens=256,
+        **thinking_kwargs("score"),
     )
     try:
         data = parse_llm_json(raw)
@@ -2884,6 +2895,7 @@ async def _run_analysis(
             system=system_prompt,
             user=attempt_user,
             max_tokens=max_tokens,
+            **thinking_kwargs("analyze"),
         )
         try:
             parsed = parse_llm_json(raw)
@@ -3943,6 +3955,7 @@ async def analyze_counterfactual(
             system=COUNTERFACTUAL_SYSTEM_PROMPT,
             user=attempt_user,
             max_tokens=max_tokens,
+            **thinking_kwargs("counterfactual"),
         )
         try:
             parsed = parse_llm_json(raw)
@@ -6421,7 +6434,8 @@ async def export_session(
             llm.complete,
             system="You are a clinical communication analyst.",
             user=insights_prompt,
-            max_tokens=300,
+            max_tokens=EXPORT_INSIGHTS_MAX_TOKENS,
+            **thinking_kwargs("insights"),
         )
     except Exception as exc:  # noqa: BLE001 — degrade honestly, keep transcript
         # Log the detail; keep it OUT of the user-facing document — provider
