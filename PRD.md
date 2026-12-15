@@ -335,7 +335,7 @@ class LLMClient:
 ### Environment Config
 ```
 # mindshift/server/.env
-MINDSHIFT_MODEL=claude-3-haiku-20240307   # default — cheap + fast
+MINDSHIFT_MODEL=claude-haiku-4-5-20251001   # default — cheap + fast
 # Override anytime:
 # MINDSHIFT_MODEL=gpt-4o-mini
 # MINDSHIFT_MODEL=gpt-5
