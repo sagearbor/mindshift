@@ -40,10 +40,28 @@ async def test_lifetime_survives_flush_restart_and_redeem(plan_env, monkeypatch)
     monkeypatch.setattr(usage_meter, "day_key", lambda when=None: "2099-01-01")
     assert m.check("u-life", "cloud_transcription").limit == "stt_lifetime"
     await plan_env.create_code(_code(plan="basic"))
-    await plan_env.redeem("u-life", "ABCD2345EFGH", NOW)
+    # Redeem at the real clock: usage_meter.check() evaluates plan expiry
+    # against the wall clock, so a 30-day grant dated from the fixed NOW
+    # (2026-11-01) is already over on any run after 2026-12-01.
+    today = datetime.now(timezone.utc)
+    await plan_env.redeem("u-life", "ABCD2345EFGH", today)
     assert plan_env._users["u-life"]["lifetime"]["stt_seconds"] == 3700
     await plans.prime("u-life", force=True)
     assert m.check("u-life", "cloud_transcription") is None  # basic: monthly 8 h
+
+
+async def test_expired_code_grant_falls_back_to_the_free_lifetime_cap(plan_env):
+    """A lapsed grant must put the user back on the free lifetime total (this is
+    what the test above tripped over once its fixed date went stale)."""
+    m = usage_meter.meter()
+    m.add("u-old", {usage_meter.KEY_STT_SECONDS: 3700})
+    await m.flush()
+    await plan_env.create_code(_code(plan="basic", days=30))
+    long_ago = datetime.now(timezone.utc) - timedelta(days=31)
+    await plan_env.redeem("u-old", "ABCD2345EFGH", long_ago)
+    await plans.prime("u-old", force=True)
+    ex = m.check("u-old", "cloud_transcription")
+    assert ex is not None and ex.limit == "stt_lifetime" and ex.cap == 3600
 
 
 def test_monthly_window_resets_lifetime_does_not():
