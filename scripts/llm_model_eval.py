@@ -566,8 +566,10 @@ def _client(model: str):
     return _local.llm
 
 
-def run_one(item: dict, model: str) -> dict:
+def run_one(item: dict, model: str, thinking_paths: frozenset | set = frozenset()) -> dict:
     llm = _client(model)
+    # Per-call thinking for the listed paths only (LLMClient.complete(thinking=...)).
+    extra = {"thinking": "adaptive"} if item["path"] in thinking_paths else {}
     llm.last_usage = None
     llm.last_stop_reason = None
     rec = {"path": item["path"], "id": item["id"], "model": model}
@@ -576,7 +578,7 @@ def run_one(item: dict, model: str) -> dict:
     try:
         if item.get("stream"):
             stream = llm.stream_complete(system=item["system"], user=item["user"],
-                                         temperature=item["temperature"], max_tokens=item["max_tokens"])
+                                         temperature=item["temperature"], max_tokens=item["max_tokens"], **extra)
             parts = []
             for delta in stream:
                 if ttft is None:
@@ -586,7 +588,7 @@ def run_one(item: dict, model: str) -> dict:
             rec["hedged"] = bool(getattr(stream, "hedged", False))
         else:
             text = llm.complete(system=item["system"], user=item["user"],
-                                temperature=item["temperature"], max_tokens=item["max_tokens"])
+                                temperature=item["temperature"], max_tokens=item["max_tokens"], **extra)
         rec["text"] = text
     except Exception as exc:  # noqa: BLE001 — recorded, never hidden
         rec["text"] = ""
@@ -607,7 +609,11 @@ def cmd_run(a) -> None:
             os.environ[key] = str(val)
         else:
             os.environ.pop(key, None)
-    items = load_inputs(out)
+    # --inputs: the same (path, id) set with a different prompt (a flagged
+    # variant), recorded as its own config next to the unflagged ones.
+    items = ([json.loads(l) for l in Path(a.inputs).read_text().splitlines() if l.strip()]
+             if a.inputs else load_inputs(out))
+    think_paths = frozenset(p for p in a.thinking_paths.split(",") if p)
     if a.paths:
         keep = set(a.paths.split(","))
         items = [i for i in items if i["path"] in keep]
@@ -615,13 +621,14 @@ def cmd_run(a) -> None:
     todo = [i for i in items if (i["path"], i["id"]) not in done]
     (out / "runs").mkdir(exist_ok=True)
     meta = {"config": a.config, "model": a.model, "thinking": a.thinking or "client default",
-            "effort": a.effort or "unset", "headroom": a.headroom or 0}
+            "effort": a.effort or "unset", "headroom": a.headroom or 0,
+            "thinking_paths": sorted(think_paths), "inputs": a.inputs or "inputs.jsonl"}
     (out / "runs" / f"{a.config}.meta.json").write_text(json.dumps(meta))
     lock = threading.Lock()
     fh = (out / "runs" / f"{a.config}.jsonl").open("a")
 
     def work(item):
-        rec = run_one(item, a.model)
+        rec = run_one(item, a.model, think_paths)
         with lock:
             fh.write(json.dumps(rec) + "\n")
             fh.flush()
@@ -1057,6 +1064,9 @@ def main() -> None:
     p.add_argument("--effort", default="", choices=("", "low", "medium", "high"))
     p.add_argument("--headroom", type=int, default=0)
     p.add_argument("--paths", default="")
+    p.add_argument("--thinking-paths", default="",
+                   help="comma list of paths that get per-call adaptive thinking")
+    p.add_argument("--inputs", default="", help="alternate inputs file (same path/ids)")
     p.add_argument("--jobs", type=int, default=3)
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("score")

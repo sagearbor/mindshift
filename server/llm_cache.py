@@ -95,8 +95,12 @@ class LLMResponseCache:
             self.log.append({"kind": kind, "key": key[:12], "hit": hit, "latency_ms": latency_ms,
                              "system": str(system)[:60]})
 
-    def _lookup(self, system: str, user: str) -> tuple[str, Path, dict | None]:
-        key = self._cache_key(self.model, str(system), str(user))
+    def _lookup(self, system: str, user: str, thinking: str | None = None) -> tuple[str, Path, dict | None]:
+        # A per-call thinking mode gets its own entry (a thinking-on call must
+        # not be answered from a thinking-off recording); calls without one
+        # keep the key they always had.
+        keyed_user = str(user) if thinking is None else f"{user}\n---\nthinking={thinking}"
+        key = self._cache_key(self.model, str(system), keyed_user)
         path = self._cache_path(key)
         if path.exists() and not self._refresh:
             return key, path, json.loads(path.read_text())
@@ -123,9 +127,13 @@ class LLMResponseCache:
         temperature: float = 0.7,
         max_tokens: int = 512,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> str:
-        """Return a cached response, or call the real LLM and cache the result."""
-        key, path, data = self._lookup(system, user)
+        """Return a cached response, or call the real LLM and cache the result.
+
+        ``thinking`` (per-call thinking mode) is passed through to the client
+        on a miss and is part of the cache key when set."""
+        key, path, data = self._lookup(system, user, thinking)
         if data is not None:
             if self._replay_latency and data.get("latency_ms"):
                 time.sleep(float(data["latency_ms"]) / 1000.0)
@@ -140,6 +148,8 @@ class LLMResponseCache:
         kwargs = {"system": system, "user": user, "temperature": temperature, "max_tokens": max_tokens}
         if response_schema is not None:
             kwargs["response_schema"] = response_schema
+        if thinking is not None:
+            kwargs["thinking"] = thinking
         t0 = time.monotonic()
         response = self._client.complete(**kwargs)
         latency = round((time.monotonic() - t0) * 1000.0, 1)
@@ -155,10 +165,11 @@ class LLMResponseCache:
         temperature: float = 0.7,
         max_tokens: int = 512,
         response_schema: dict | None = None,
+        thinking: str | None = None,
     ) -> Iterator[str]:
         """Yield the completion as chunks (recorded ones on a hit). Nothing
         is looked up until iteration starts, like the real client."""
-        key, path, data = self._lookup(system, user)
+        key, path, data = self._lookup(system, user, thinking)
         if data is not None:
             return self._replay(key, data, system)
         if self._client is None:
@@ -169,7 +180,7 @@ class LLMResponseCache:
                 yield  # pragma: no cover — makes this a generator
 
             return _raise()
-        return self._record(key, path, system, user, temperature, max_tokens, response_schema)
+        return self._record(key, path, system, user, temperature, max_tokens, response_schema, thinking)
 
     def _replay(self, key: str, data: dict, system: str) -> Iterator[str]:
         chunks = data.get("chunks") or [[data.get("latency_ms") or 0.0, data["response"]]]
@@ -182,11 +193,13 @@ class LLMResponseCache:
                     time.sleep(wait)
             yield text
 
-    def _record(self, key, path, system, user, temperature, max_tokens, response_schema) -> Iterator[str]:
+    def _record(self, key, path, system, user, temperature, max_tokens, response_schema, thinking=None) -> Iterator[str]:
         spend_ledger.reserve("anthropic", spend_ledger.llm_cost(system, user, max_tokens=max_tokens, model=getattr(self._client, "model", None)))
         kwargs = {"system": system, "user": user, "temperature": temperature, "max_tokens": max_tokens}
         if response_schema is not None:
             kwargs["response_schema"] = response_schema
+        if thinking is not None:
+            kwargs["thinking"] = thinking
         t0 = time.monotonic()
         chunks: list[list] = []
         streamer = getattr(self._client, "stream_complete", None)

@@ -88,6 +88,7 @@ import speaker_id
 import therapist_links
 import usage_meter
 from audio_pipeline import UUID_PATTERN
+from llm_client import thinking_kwargs
 from auth import Identity, get_current_identity, get_current_uid
 from models.audio import SpeakerIdentityEvent, ToneFlagEvent, TurnLocalEvent
 
@@ -350,7 +351,9 @@ async def _rate_limit(request: Request) -> None:
     await main._rate_limit(request)
 
 
-async def _complete_json(system: str, user: str, max_tokens: int) -> dict:
+async def _complete_json(
+    system: str, user: str, max_tokens: int, thinking_path: str = "",
+) -> dict:
     """One LLM completion parsed as a JSON object, with /analyze's one
     corrective retry. Raises ``ValueError`` when both attempts fail to yield
     an object — the caller decides whether that is a 502 (on-demand) or a
@@ -364,6 +367,7 @@ async def _complete_json(system: str, user: str, max_tokens: int) -> dict:
         # event loop (house pattern, see /respond).
         raw = await asyncio.to_thread(
             llm.complete, system=system, user=prompt, max_tokens=max_tokens,
+            **thinking_kwargs(thinking_path),
         )
         parsed = main.parse_llm_json(raw)
         if not isinstance(parsed, dict):
@@ -459,6 +463,7 @@ async def _run_reflection(
     data = await _complete_json(
         live_sessions.REFLECT_SYSTEM_PROMPT, user,
         live_sessions.reflect_max_tokens(len(self_indexes)),
+        thinking_path="reflect",
     )
     reflections = live_sessions.parse_reflections(data, self_indexes)
     # Persist onto the CURRENT analysis (re-read so a concurrent batch pass

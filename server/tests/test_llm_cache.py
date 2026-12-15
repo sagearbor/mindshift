@@ -48,6 +48,21 @@ def test_different_prompts_use_different_keys(tmp_path):
     assert len(list(tmp_path.glob("*.json"))) == 2
 
 
+def test_thinking_is_passed_through_and_cached_separately(tmp_path):
+    client = _client("answer")
+    cache = LLMResponseCache(client, cache_dir=tmp_path)
+
+    cache.complete(system="sys", user="usr")
+    assert "thinking" not in client.complete.call_args.kwargs
+    cache.complete(system="sys", user="usr", thinking="adaptive")
+    assert client.complete.call_args.kwargs["thinking"] == "adaptive"
+    cache.complete(system="sys", user="usr", thinking="adaptive")
+
+    # One call per distinct (prompt, thinking mode); the third was a hit.
+    assert client.complete.call_count == 2
+    assert len(list(tmp_path.glob("*.json"))) == 2
+
+
 def test_refresh_env_forces_recall(tmp_path, monkeypatch):
     client = _client("answer")
     cache = LLMResponseCache(client, cache_dir=tmp_path)

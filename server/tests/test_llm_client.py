@@ -241,6 +241,87 @@ class TestTemperatureRules:
         monkeypatch.setenv("MINDSHIFT_LLM_THINKING", "adaptive")
         assert c._anthropic_kwargs("s", "u", None, 100, None)["max_tokens"] == 1130
 
+    # --- per-call thinking (batch paths opt in; live paths stay thinking-off) ---
+
+    def test_per_call_adaptive_thinking_overrides_the_global_default(self, monkeypatch):
+        monkeypatch.delenv("MINDSHIFT_LLM_THINKING", raising=False)
+        monkeypatch.delenv("MINDSHIFT_LLM_THINKING_HEADROOM", raising=False)
+        c = self._make_client("claude-haiku-5-5")
+        kwargs = c._anthropic_kwargs("s", "u", None, 100, None, thinking="adaptive")
+        assert kwargs["thinking"] == {"type": "adaptive"}
+        # 100 * 1.3 for the tokenizer, plus the automatic thinking headroom.
+        assert kwargs["max_tokens"] == 130 + llm_client.HAIKU5_PER_CALL_THINKING_HEADROOM
+        # The next call without the option is the thinking-off request again.
+        plain = c._anthropic_kwargs("s", "u", None, 100, None)
+        assert plain["thinking"] == {"type": "disabled"} and plain["max_tokens"] == 130
+
+    def test_per_call_thinking_uses_the_env_headroom_when_set(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_HEADROOM", "2000")
+        c = self._make_client("claude-haiku-5-5")
+        assert c._anthropic_kwargs("s", "u", None, 100, None, thinking="adaptive")["max_tokens"] == 2130
+
+    def test_per_call_disabled_overrides_a_global_adaptive(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING", "adaptive")
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_HEADROOM", "1000")
+        c = self._make_client("claude-haiku-5-5")
+        kwargs = c._anthropic_kwargs("s", "u", None, 100, None, thinking="disabled")
+        assert kwargs["thinking"] == {"type": "disabled"} and kwargs["max_tokens"] == 130
+
+    def test_per_call_thinking_is_ignored_on_models_without_adaptive_thinking(self):
+        c = self._make_client("claude-haiku-4-5-20251001")
+        kwargs = c._anthropic_kwargs("s", "u", 0.7, 512, None, thinking="adaptive")
+        assert "thinking" not in kwargs and kwargs["max_tokens"] == 512
+
+    def test_per_call_thinking_rejects_unknown_values(self):
+        c = self._make_client("claude-haiku-5-5")
+        with pytest.raises(ValueError):
+            c._anthropic_kwargs("s", "u", None, 100, None, thinking="extended")
+
+    def test_complete_and_stream_complete_pass_thinking_through(self, monkeypatch):
+        monkeypatch.delenv("MINDSHIFT_LLM_THINKING", raising=False)
+        underlying = MagicMock()
+        underlying.messages.create.return_value.content = [
+            MagicMock(type="thinking", thinking="", text=None), MagicMock(type="text", text="ok")]
+        underlying.messages.create.return_value.stop_reason = "end_turn"
+        stream = underlying.messages.stream.return_value.__enter__.return_value
+        stream.text_stream = iter(["a"])
+        stream.get_final_message.return_value.usage = None
+        c = self._make_client("claude-haiku-5-5")
+        c._client = underlying
+        assert c.complete(system="s", user="u", thinking="adaptive") == "ok"
+        assert underlying.messages.create.call_args.kwargs["thinking"] == {"type": "adaptive"}
+        assert "".join(c.stream_complete(system="s", user="u", thinking="adaptive")) == "a"
+        assert underlying.messages.stream.call_args.kwargs["thinking"] == {"type": "adaptive"}
+
+    def test_thinking_is_accepted_and_ignored_by_other_providers(self):
+        underlying = MagicMock()
+        underlying.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="hi"))]
+        c = self._make_client("gpt-4o-mini")
+        c._client = underlying
+        assert c.complete(system="s", user="u", thinking="adaptive") == "hi"
+        assert "thinking" not in underlying.chat.completions.create.call_args.kwargs
+
+    def test_thinking_paths_flag_is_off_by_default(self, monkeypatch):
+        monkeypatch.delenv("MINDSHIFT_LLM_THINKING_PATHS", raising=False)
+        assert llm_client.thinking_kwargs("score") == {}
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", "")
+        assert llm_client.thinking_kwargs("score") == {}
+
+    def test_thinking_paths_flag_opts_listed_batch_paths_in(self, monkeypatch):
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", " Score, counterfactual ,,nonsense")
+        assert llm_client.thinking_kwargs("score") == {"thinking": "adaptive"}
+        assert llm_client.thinking_kwargs("counterfactual") == {"thinking": "adaptive"}
+        assert llm_client.thinking_kwargs("analyze") == {}
+
+    def test_thinking_paths_flag_can_never_opt_a_live_path_in(self, monkeypatch):
+        # The live coach paths are latency-bound (first token 1.4-2.0 s with
+        # thinking); listing one in the flag must not turn thinking on there.
+        monkeypatch.setenv("MINDSHIFT_LLM_THINKING_PATHS", "live_suggestion,live_nudge,speak_verifier,score")
+        for path in ("live_suggestion", "live_nudge", "speak_verifier"):
+            assert llm_client.thinking_kwargs(path) == {}
+        assert llm_client.thinking_kwargs("score") == {"thinking": "adaptive"}
+
     def test_complete_records_stop_reason_and_warns_on_truncation(self, caplog):
         underlying = MagicMock()
         underlying.messages.create.return_value.content = [MagicMock(type="text", text='{"a"')]
